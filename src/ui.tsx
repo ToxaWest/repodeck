@@ -1,0 +1,78 @@
+import { useEffect, useRef, type PointerEvent, type ReactNode } from 'react'
+import type { Change } from './api'
+import { t } from './i18n'
+import { baseName, dirName } from './store'
+
+const paths = {
+  branch: 'M5 3v7M5 13a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM11 6a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm0 0c0 3-6 2-6 4.5',
+  refresh: 'M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3',
+  settings: 'M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7M10.5 6a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM5.5 13a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z',
+  up: 'M8 13V3M4 7l4-4 4 4',
+  down: 'M8 3v10M4 9l4 4 4-4',
+  fetch: 'M8 2v7M5 6.5l3 3 3-3M3 13h10',
+  undo: 'M3 6h7a3.5 3.5 0 0 1 0 7H6M6 3 3 6l3 3',
+  folder: 'M2 4.5h4l1.5 1.5H14v7H2z',
+  close: 'M4 4l8 8M12 4l-8 8',
+  plus: 'M8 3v10M3 8h10',
+  user: 'M8 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM3 13.5c0-2.5 2-4 5-4s5 1.5 5 4',
+  split: 'M2.5 3h11v10h-11zM8 3v10',
+}
+export const Icon = ({ name }: { name: keyof typeof paths }) => (
+  <svg className="icon" viewBox="0 0 16 16" aria-hidden="true"><path d={paths[name]} /></svg>
+)
+
+export function IconButton(p: { icon: keyof typeof paths; label: string; onClick: () => void; disabled?: boolean; active?: boolean; spin?: boolean }) {
+  return (
+    <button className={`icon-btn${p.active ? ' active' : ''}${p.spin ? ' spin' : ''}`} title={p.label} aria-label={p.label} aria-pressed={p.active} disabled={p.disabled} onClick={p.onClick}>
+      <Icon name={p.icon} />
+    </button>
+  )
+}
+
+export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => ref.current?.showModal(), [])
+  return (
+    <dialog ref={ref} aria-label={title} onCancel={e => { e.preventDefault(); onClose() }}>
+      <h2>{title}</h2>
+      <div className="modal-body">{children}</div>
+      <footer>{footer}</footer>
+    </dialog>
+  )
+}
+
+export function FileRow({ file, active, onSelect, check, onDiscard }: {
+  file: Change
+  active: boolean
+  onSelect: () => void
+  check?: { on: boolean; set: (on: boolean) => void }
+  onDiscard?: () => void
+}) {
+  const name = baseName(file.path)
+  return (
+    <div className={`row file${active ? ' active' : ''}`}>
+      {check && <input type="checkbox" aria-label={t('includeFile', file.path)} checked={check.on} onChange={e => check.set(e.target.checked)} />}
+      <button className="row-main" onClick={onSelect} title={file.orig ? `${file.orig} → ${file.path}` : file.path}>
+        <span className={`fname k-${file.kind}`}>{name}</span>
+        <span className="muted ellipsis">{dirName(file.path)}</span>
+      </button>
+      {onDiscard && file.kind !== 'conflict' && <IconButton icon="undo" label={t('revertFile', name)} onClick={onDiscard} />}
+    </div>
+  )
+}
+
+/** Drag handle that changes the width of the panel on its left. */
+export function Splitter({ width, setWidth }: { width: number; setWidth: (w: number) => void }) {
+  const start = useRef<{ x: number; w: number } | null>(null)
+  return (
+    <div
+      className="splitter"
+      onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        start.current = { x: e.clientX, w: width }
+      }}
+      onPointerMove={e => start.current && setWidth(Math.min(600, Math.max(220, start.current.w + e.clientX - start.current.x)))}
+      onPointerUp={() => (start.current = null)}
+    />
+  )
+}

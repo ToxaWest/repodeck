@@ -1,0 +1,27 @@
+# RepoDeck
+
+Finds the Git repositories in the folders you choose and shows what is not committed or not pushed.
+Review the diff, commit, push, pull and switch branches in one window. macOS (Apple Silicon and Intel) and Linux. English and Ukrainian.
+
+Built with Tauri 2, React, TypeScript and Monaco. It runs the system `git`, so your SSH keys, credential helpers and hooks apply.
+
+## Development
+
+Needs Node 22+, Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```sh
+npm install
+npm run tauri dev                    # run
+(cd src-tauri && cargo test)         # tests against real temporary repositories
+npm run tauri build                  # bundle for the current machine
+```
+
+GitHub Actions builds one universal `.dmg` and an `.AppImage`; download them from the run's artifacts.
+
+## Installing
+
+**macOS:** the app is not notarized by Apple. If macOS blocks a downloaded copy, run
+`xattr -dr com.apple.quarantine /Applications/RepoDeck.app` once.
+
+**Linux:** `chmod +x RepoDeck*.AppImage`, then run it. On Arch install `fuse2`, or start it with `--appimage-extract-and-run`.
+If the window stays blank, try `WEBKIT_DISABLE_DMABUF_RENDERER=1`.

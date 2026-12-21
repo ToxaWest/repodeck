@@ -1,0 +1,126 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod git;
+mod run;
+mod scan;
+mod setup;
+
+use git::{Branch, Commit, CommitFile, FilePair, Status};
+use setup::{Identity, InitCheck, NewIdentity, Remote};
+use std::path::PathBuf;
+
+type Res<T> = Result<T, String>;
+
+/// Git calls block, so they run off the UI thread.
+async fn bg<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn scan(roots: Vec<PathBuf>, excluded: Vec<PathBuf>) -> Res<Vec<PathBuf>> {
+    bg(move || Ok(scan::find_repos(&roots, &excluded))).await
+}
+#[tauri::command]
+fn home_dir() -> Res<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from).ok_or_else(|| "@home".into())
+}
+#[tauri::command]
+async fn status(repo: PathBuf) -> Res<Status> {
+    bg(move || git::status(&repo)).await
+}
+#[tauri::command]
+async fn unpushed(repo: PathBuf) -> Res<Vec<Commit>> {
+    bg(move || git::unpushed(&repo)).await
+}
+#[tauri::command]
+async fn commit_files(repo: PathBuf, hash: String) -> Res<Vec<CommitFile>> {
+    bg(move || git::commit_files(&repo, &hash)).await
+}
+#[tauri::command]
+async fn worktree_pair(repo: PathBuf, path: String, orig: Option<String>) -> Res<FilePair> {
+    bg(move || git::worktree_pair(&repo, &path, orig.as_deref())).await
+}
+#[tauri::command]
+async fn commit_pair(repo: PathBuf, hash: String, path: String, orig: Option<String>) -> Res<FilePair> {
+    bg(move || git::commit_pair(&repo, &hash, &path, orig.as_deref())).await
+}
+#[tauri::command]
+async fn commit(repo: PathBuf, paths: Vec<String>, message: String, amend: bool) -> Res<()> {
+    bg(move || git::commit(&repo, &paths, &message, amend)).await
+}
+#[tauri::command]
+async fn last_message(repo: PathBuf) -> Res<String> {
+    bg(move || git::last_message(&repo)).await
+}
+#[tauri::command]
+async fn discard(repo: PathBuf, paths: Vec<String>) -> Res<()> {
+    bg(move || git::discard(&repo, &paths)).await
+}
+#[tauri::command]
+async fn push(repo: PathBuf) -> Res<()> {
+    bg(move || git::push(&repo)).await
+}
+#[tauri::command]
+async fn fetch(repo: PathBuf) -> Res<()> {
+    bg(move || git::fetch(&repo)).await
+}
+#[tauri::command]
+async fn pull(repo: PathBuf, rebase: bool) -> Res<()> {
+    bg(move || git::pull(&repo, rebase)).await
+}
+#[tauri::command]
+async fn branches(repo: PathBuf) -> Res<Vec<Branch>> {
+    bg(move || git::branches(&repo)).await
+}
+#[tauri::command]
+async fn switch_branch(repo: PathBuf, name: String, mode: git::SwitchMode) -> Res<()> {
+    bg(move || git::switch(&repo, &name, mode)).await
+}
+#[tauri::command]
+async fn open_in(repo: PathBuf, app: run::App) -> Res<()> {
+    bg(move || run::open_in(&repo, app)).await
+}
+
+#[tauri::command]
+async fn remotes(repo: PathBuf) -> Res<Vec<Remote>> {
+    bg(move || setup::remotes(&repo)).await
+}
+#[tauri::command]
+async fn save_remote(repo: PathBuf, old: Option<String>, name: String, url: String) -> Res<()> {
+    bg(move || setup::save_remote(&repo, old.as_deref(), &name, &url)).await
+}
+#[tauri::command]
+async fn remove_remote(repo: PathBuf, name: String) -> Res<()> {
+    bg(move || setup::remove_remote(&repo, &name)).await
+}
+#[tauri::command]
+async fn identity(repo: PathBuf) -> Res<Identity> {
+    bg(move || Ok(setup::identity(&repo))).await
+}
+#[tauri::command]
+async fn set_identity(repo: PathBuf, identity: NewIdentity) -> Res<()> {
+    bg(move || setup::set_identity(&repo, &identity)).await
+}
+#[tauri::command]
+async fn check_init(dir: PathBuf) -> Res<InitCheck> {
+    bg(move || Ok(setup::check_init(&dir))).await
+}
+#[tauri::command]
+async fn init_repo(dir: PathBuf, gitignore: bool, remote: Option<String>) -> Res<()> {
+    bg(move || setup::init(&dir, gitignore, remote.as_deref())).await
+}
+
+fn main() {
+    run::init_env();
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            scan, home_dir, status, unpushed, commit_files, worktree_pair, commit_pair, commit,
+            last_message, discard, push, fetch, pull, branches, switch_branch, open_in,
+            remotes, save_remote, remove_remote, identity, set_identity, check_init, init_repo
+        ])
+        .run(tauri::generate_context!())
+        .expect("RepoDeck failed to start");
+}
