@@ -214,7 +214,7 @@ pub fn resolve(repo: &Path, path: &str, side: Side, text: Option<&str>) -> Res<(
 }
 
 /// Resolves a path from the interface, refusing anything outside the project.
-fn inside(repo: &Path, path: &str) -> Res<PathBuf> {
+pub fn inside(repo: &Path, path: &str) -> Res<PathBuf> {
     let good = Path::new(path).components().all(|c| matches!(c, Component::Normal(n) if n != ".git"));
     let full = repo.join(path);
     if !good || fs::symlink_metadata(&full).is_ok_and(|m| !m.is_file()) {

@@ -4,6 +4,7 @@ import { api, type Change, type Commit, type FilePair, type Branch, type Identit
 import { BranchMenu } from './BranchMenu'
 import { ConflictPane } from './ConflictPane'
 import { DiffPane } from './DiffPane'
+import { FileDialog, type FileAt } from './FileDialog'
 import { InitDialog } from './InitDialog'
 import { ProjectDialog } from './ProjectDialog'
 import { LogView } from './LogView'
@@ -44,6 +45,8 @@ export function App() {
   /** Grows after every action, because not all of them change the status. */
   const [rev, setRev] = useState(0)
   const edits = useRef(0)
+  const [fileAt, setFileAt] = useState<FileAt | null>(null)
+  const [focus, setFocus] = useState<{ hash: string } | null>(null)
   const [commits, setCommits] = useState<Commit[]>([])
   const [openCommit, setOpenCommit] = useState<{ hash: string; files: Change[] } | null>(null)
   const [selected, setSelected] = useState<Selected | null>(null)
@@ -167,7 +170,7 @@ export function App() {
 
   // Another project: drop everything that belonged to the previous one.
   useEffect(() => {
-    setSelected(null); setChecks({}); setAmend(false); setOpenCommit(null); setCommits([]); setShowBranches(false)
+    setSelected(null); setChecks({}); setAmend(false); setOpenCommit(null); setCommits([]); setShowBranches(false); setFileAt(null); setFocus(null)
     const s = entries[repo]?.status
     setTab(s && !s.changes.length && s.unpushed ? 'commits' : 'changes')
   }, [repo]) // eslint-disable-line
@@ -364,6 +367,20 @@ export function App() {
       setConfirm({ title: t('resetTitle', c.hash.slice(0, 8)), body: t('resetBody'), files: [], action: t('done'), run: () => void act(path, '…', () => api.op(path, { op: 'reset', hash: c.hash, keep_changes: false }), t('done')) })
     } },
   ]
+  // A rename that is not committed yet has its history under the old name.
+  const showHistory = (f: Change, rev: string | null) => setFileAt({ path: !rev && f.orig ? f.orig : f.path, rev, current: f.path, tab: 'history' })
+  /** `rev` is null for the working file. */
+  const fileMenu = (f: Change, rev: string | null): MenuItem[] => [
+    { label: t('showHistory'), disabled: f.kind === 'untracked', run: () => showHistory(f, rev) },
+    { label: t('showBlame'), disabled: f.kind === 'untracked' || f.kind === 'deleted', run: () => setFileAt({ path: f.path, rev, tab: 'blame' }) },
+    'line',
+    { label: t('copyPath'), run: () => void navigator.clipboard.writeText(f.path).then(() => toast(`${f.path}: ${t('copied')}`), e => toast(String(e), true)) },
+  ]
+  const showCommit = (hash: string) => {
+    setFileAt(null)
+    setView('log')
+    setFocus({ hash })
+  }
   const askForcePush = () => {
     const path = repo
     setConfirm({
@@ -425,6 +442,7 @@ export function App() {
             onSelect={() => setSelected({ file: f })}
             check={{ on: isChecked(f), set: v => setChecks(c => ({ ...c, [f.path]: v })) }}
             onDiscard={() => askDiscard([f])}
+            onMenu={e => openMenu(e, fileMenu(f, null))}
           />
         ))}
         {list.length > 500 && <p className="empty">{t('moreFiles', count('file', list.length - 500))}</p>}
@@ -536,7 +554,8 @@ export function App() {
           </header>
           {view === 'log' ? (
             <LogView
-              key={repo} repo={repo} version={status} rev={rev} branchMenu={branchMenu} commitMenu={commitMenu} openMenu={openMenu} sideBySide={sideBySide} setSideBySide={setSideBySide} notify={toast}
+              key={repo} repo={repo} version={status} rev={rev} branchMenu={branchMenu} commitMenu={commitMenu} openMenu={openMenu} fileMenu={fileMenu} focus={focus}
+              onHistory={(path, rev) => setFileAt({ path, rev, tab: 'history' })} sideBySide={sideBySide} setSideBySide={setSideBySide} notify={toast}
               onCheckout={(name, mode) => void act(repo, 'Checkout…', () => api.switchBranch(repo, name, mode), t('onBranch', name))}
             />
           ) : (<div className="cols">
@@ -594,7 +613,7 @@ export function App() {
                         <span className="muted small ellipsis">{c.hash.slice(0, 8)} · {c.author} · {new Date(c.time * 1000).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' })}</span>
                       </button>
                       {openCommit?.hash === c.hash && openCommit.files.map(f => (
-                        <FileRow key={f.path} file={f} active={selected?.commit?.hash === c.hash && selected.file.path === f.path} onSelect={() => setSelected({ file: f, commit: c })} />
+                        <FileRow key={f.path} file={f} active={selected?.commit?.hash === c.hash && selected.file.path === f.path} onSelect={() => setSelected({ file: f, commit: c })} onMenu={e => openMenu(e, fileMenu(f, c.hash))} />
                       ))}
                     </div>
                   ))}
@@ -613,6 +632,9 @@ export function App() {
                 <>
                   <DiffPane
                     id={pair.key} pair={pair.pair} path={pair.key.split('\n').slice(2).join('\n')} hash={selected.commit?.hash} sideBySide={sideBySide} setSideBySide={setSideBySide}
+                    loadBlame={selected.file.kind === 'added' || selected.file.kind === 'untracked' ? undefined
+                      : () => api.blame(repo, selected.file.orig ?? selected.file.path, selected.commit?.hash ?? 'HEAD', !!selected.commit)}
+                    onHistory={selected.file.kind === 'untracked' ? undefined : () => showHistory(selected.file, selected.commit?.hash ?? null)}
                     edit={selected.commit ? undefined : { touch: () => { edits.current++ }, save: (before, text) => saveFile(repo, selected.file.path, before, text) }}
                   />
                 </>
@@ -636,6 +658,19 @@ export function App() {
       )}
       {initDir && <InitDialog dir={initDir} onCreate={createRepo} onClose={() => setInitDir('')} />}
       {showSettings && <Settings config={config} onClose={() => setShowSettings(false)} onSave={c => { setShowSettings(false); setConfig(c); void scan(c) }} />}
+      {fileAt && repo && (
+        <FileDialog
+          key={`${fileAt.path}\n${fileAt.rev}\n${fileAt.tab}`} repo={repo} file={fileAt} sideBySide={sideBySide} setSideBySide={setSideBySide} onCommit={showCommit} onClose={() => setFileAt(null)}
+          onRestore={v => {
+            const path = fileAt.current ?? fileAt.path
+            const at = repo
+            setConfirm({
+              title: t('restoreTitle', baseName(path), v.hash.slice(0, 8)), body: t('restoreBody'), files: [path], action: t('restoreAction'),
+              run: () => { setFileAt(null); void act(at, '…', () => api.restoreVersion(at, v.hash, v.path, path), `${baseName(path)}: ${t('restored')}`) },
+            })
+          }}
+        />
+      )}
       {menu && <ContextMenu at={menu} onClose={() => setMenu(null)} />}
       {prompt && <Prompt {...prompt} cancel={t('cancel')} onClose={() => setPrompt(null)} onSubmit={v => { setPrompt(null); prompt.run(v) }} />}
       {confirm && (

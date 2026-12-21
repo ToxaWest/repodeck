@@ -44,7 +44,7 @@ function Refs({ refs }: { refs: string[] }) {
   )
 }
 
-export function LogView({ repo, version, rev: changed, sideBySide, setSideBySide, notify, onCheckout, branchMenu, commitMenu, openMenu }: {
+export function LogView({ repo, version, rev: changed, sideBySide, setSideBySide, notify, onCheckout, branchMenu, commitMenu, fileMenu, openMenu, onHistory, focus }: {
   repo: string
   /** Changes when the project changes, so the log is read again. */
   version: unknown
@@ -55,6 +55,10 @@ export function LogView({ repo, version, rev: changed, sideBySide, setSideBySide
   onCheckout: (name: string, mode: 'local' | 'track') => void
   branchMenu: (b: Branch, checkout: () => void) => MenuItem[]
   commitMenu: (c: LogEntry) => MenuItem[]
+  fileMenu: (f: Change, rev: string) => MenuItem[]
+  onHistory: (path: string, rev: string) => void
+  /** A commit to find and show; a new object each time. */
+  focus: { hash: string } | null
   openMenu: (e: MouseEvent, items: MenuItem[]) => void
 }) {
   const [branchW, setBranchW] = useStored('logBranchW', 230)
@@ -84,6 +88,11 @@ export function LogView({ repo, version, rev: changed, sideBySide, setSideBySide
     const timer = setTimeout(() => setFilter({ text, author }), 300)
     return () => clearTimeout(timer)
   }, [text, author])
+
+  useEffect(() => {
+    if (!focus) return
+    setRev(null); setAuthor(''); setText(focus.hash); setFilter({ text: focus.hash, author: '' }); setHash(focus.hash)
+  }, [focus])
 
   const load = useCallback(async (skip: number, limit: number) => {
     const id = ++run.current
@@ -241,7 +250,7 @@ export function LogView({ repo, version, rev: changed, sideBySide, setSideBySide
                 {byDir.map(([dir, list]) => (
                   <div key={dir}>
                     <p className="dir">{dir || '/'} · {count('file', list.length)}</p>
-                    {list.map(f => <FileRow key={f.path} file={{ ...f }} active={file?.path === f.path} onSelect={() => setFile(f)} hideDir />)}
+                    {list.map(f => <FileRow key={f.path} file={{ ...f }} active={file?.path === f.path} onSelect={() => setFile(f)} hideDir onMenu={e => openMenu(e, fileMenu(f, hash))} />)}
                   </div>
                 ))}
               </div>
@@ -259,7 +268,8 @@ export function LogView({ repo, version, rev: changed, sideBySide, setSideBySide
       </div>
       {file && pair && (
         <section className="log-diff diff">
-          <DiffPane id={pair.key} pair={pair.pair} path={pair.key.split('\n').slice(1).join('\n')} hash={hash} sideBySide={sideBySide} setSideBySide={setSideBySide} onClose={() => setFile(null)} />
+          <DiffPane id={pair.key} pair={pair.pair} path={pair.key.split('\n').slice(1).join('\n')} hash={hash} sideBySide={sideBySide} setSideBySide={setSideBySide}
+            loadBlame={file.kind === 'added' ? undefined : () => api.blame(repo, file.orig ?? file.path, hash, true)} onHistory={() => onHistory(file.path, hash)} onClose={() => setFile(null)} />
         </section>
       )}
     </div>

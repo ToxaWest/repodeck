@@ -38,6 +38,9 @@ export type Op =
   | { op: 'stashPop' | 'stashDrop'; hash: string }
 export type Stash = { hash: string; time: number; subject: string }
 export type Conflict = { ours: string | null; theirs: string | null; merged: string; text: boolean }
+export type Version = Change & { hash: string; author: string; email: string; time: number; subject: string }
+export type Origin = { hash: string; author: string; email: string; time: number; subject: string; previous: [string, string] | null }
+export type Blame = { commits: Origin[]; lines: number[]; text: string }
 export type PullMode = 'merge' | 'rebase' | 'ff'
 
 export const api = {
@@ -50,6 +53,11 @@ export const api = {
   resolve: (repo: string, path: string, side: 'ours' | 'theirs' | 'text', text?: string) =>
     invoke<void>('resolve', { repo, path, side, text: text ?? null }),
   saveFile: (repo: string, path: string, before: string, text: string) => invoke<void>('save_file', { repo, path, before, text }),
+  versions: (repo: string, path: string, rev: string | null) => invoke<Version[]>('versions', { repo, path, rev }),
+  versionPair: (repo: string, hash: string, old: string, path: string) => invoke<FilePair>('version_pair', { repo, hash, old, path }),
+  restoreVersion: (repo: string, hash: string, old: string, path: string) => invoke<void>('restore_version', { repo, hash, old, path }),
+  /** With `parent`, the state just before `rev`. */
+  blame: (repo: string, path: string, rev: string | null, parent: boolean) => invoke<Blame>('blame', { repo, path, rev, parent }),
   abort: (repo: string) => invoke<void>('abort', { repo }),
   mergeMessage: (repo: string) => invoke<string>('merge_message', { repo }),
   remotes: (repo: string) => invoke<Remote[]>('remotes', { repo }),

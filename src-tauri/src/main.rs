@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod git;
+mod history;
 mod log;
 mod ops;
 mod run;
@@ -105,6 +106,22 @@ async fn save_file(repo: PathBuf, path: String, before: String, text: String) ->
     bg(move || ops::save_file(&repo, &path, &before, &text)).await
 }
 #[tauri::command]
+async fn versions(repo: PathBuf, path: String, rev: Option<String>) -> Res<Vec<history::Version>> {
+    bg(move || history::versions(&repo, &path, rev.as_deref())).await
+}
+#[tauri::command]
+async fn version_pair(repo: PathBuf, hash: String, old: String, path: String) -> Res<FilePair> {
+    bg(move || history::version_pair(&repo, &hash, &old, &path)).await
+}
+#[tauri::command]
+async fn restore_version(repo: PathBuf, hash: String, old: String, path: String) -> Res<()> {
+    bg(move || history::restore(&repo, &hash, &old, &path)).await
+}
+#[tauri::command]
+async fn blame(repo: PathBuf, path: String, rev: Option<String>, parent: bool) -> Res<history::Blame> {
+    bg(move || history::blame(&repo, &path, rev.as_deref(), parent)).await
+}
+#[tauri::command]
 async fn abort(repo: PathBuf) -> Res<()> {
     bg(move || git::abort(&repo)).await
 }
@@ -160,7 +177,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             scan, home_dir, status, unpushed, commit_files, worktree_pair, commit_pair, commit,
-            last_message, discard, push, fetch, pull, pull_from, log_page, containing, run_op, stashes, conflict, resolve, save_file, abort, merge_message, branches, switch_branch, open_in,
+            last_message, discard, push, fetch, pull, pull_from, versions, version_pair, restore_version, blame, log_page, containing, run_op, stashes, conflict, resolve, save_file, abort, merge_message, branches, switch_branch, open_in,
             remotes, save_remote, remove_remote, identity, set_identity, check_init, init_repo
         ])
         .run(tauri::generate_context!())

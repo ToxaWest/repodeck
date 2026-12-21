@@ -164,3 +164,12 @@ dialog.wide .modal-body { flex: 1; max-height: none; min-height: 0; gap: 8px; }
 .menu.context hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
 .menu.context .row { justify-content: flex-start; }
 .menu.context .row:focus-visible { background: var(--sel); outline: 0; }
+
+.blame { color: #7d828b; margin-right: 10px; }
+.line-numbers { white-space: pre; }
+.blame-view, .history { flex: 1; min-height: 0; display: flex; }
+.blame-view { flex-direction: column; gap: 6px; }
+.blame-info { min-height: 30px; }
+.history { gap: 6px; }
+.history-list { width: 320px; flex: none; overflow-y: auto; }
+.history .diff { background: var(--bg); }

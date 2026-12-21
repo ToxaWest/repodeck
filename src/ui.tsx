@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import type { Change } from './api'
 import { t } from './i18n'
 import { baseName, dirName } from './store'
@@ -14,6 +14,7 @@ const paths = {
   folder: 'M2 4.5h4l1.5 1.5H14v7H2z',
   close: 'M4 4l8 8M12 4l-8 8',
   plus: 'M8 3v10M3 8h10',
+  history: 'M8 4.5V8l2.5 1.5M3 8a5 5 0 1 0 1.5-3.5M3 2.5V5h2.5',
   chevron: 'M4 6.5l4 4 4-4',
   user: 'M8 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM3 13.5c0-2.5 2-4 5-4s5 1.5 5 4',
   split: 'M2.5 3h11v10h-11zM8 3v10',
@@ -42,17 +43,18 @@ export function Modal({ title, onClose, children, footer, wide }: { wide?: boole
   )
 }
 
-export function FileRow({ file, active, onSelect, check, onDiscard, hideDir }: {
+export function FileRow({ file, active, onSelect, check, onDiscard, hideDir, onMenu }: {
   file: Change
   active: boolean
   onSelect: () => void
   check?: { on: boolean; set: (on: boolean) => void }
   onDiscard?: () => void
   hideDir?: boolean
+  onMenu?: (e: MouseEvent) => void
 }) {
   const name = baseName(file.path)
   return (
-    <div className={`row file${active ? ' active' : ''}`}>
+    <div className={`row file${active ? ' active' : ''}`} onContextMenu={onMenu}>
       {check && <input type="checkbox" aria-label={t('includeFile', file.path)} checked={check.on} onChange={e => check.set(e.target.checked)} />}
       <button className="row-main" onClick={onSelect} title={file.orig ? `${file.orig} → ${file.path}` : file.path}>
         <span className={`fname k-${file.kind}`}>{name}</span>

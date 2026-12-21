@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import type { FilePair } from './api'
+import type { Blame, FilePair } from './api'
+import { gutter } from './blame'
 import { createModel, editorOptions, monaco } from './monaco'
 
 export type Edit = {
@@ -9,11 +10,13 @@ export type Edit = {
 }
 
 /** Mounted once per file. With `edit`, the right side can be changed and is saved by itself. */
-export default function Diff({ pair, path, sideBySide, edit, go }: {
+export default function Diff({ pair, path, sideBySide, edit, blame, go }: {
   pair: FilePair
   path: string
   sideBySide: boolean
   edit?: Edit
+  /** Shown next to the left side. */
+  blame?: Blame | null
   go: RefObject<((to: 'next' | 'previous') => void) | null>
 }) {
   const host = useRef<HTMLDivElement>(null)
@@ -70,6 +73,10 @@ export default function Diff({ pair, path, sideBySide, edit, go }: {
   useEffect(() => {
     editor.current?.updateOptions({ renderSideBySide: sideBySide, readOnly: !editable })
   }, [sideBySide, editable])
+
+  useEffect(() => {
+    editor.current?.getOriginalEditor().updateOptions(blame ? gutter(blame) : { lineNumbers: 'on', lineNumbersMinChars: 5 })
+  }, [blame, sideBySide, editable])
 
   // The file changed on disk: show it and keep the scroll position.
   useEffect(() => {

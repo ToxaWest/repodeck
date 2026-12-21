@@ -8,9 +8,9 @@ pub const LOCAL: Duration = Duration::from_secs(60);
 /// Commit, push and checkout may run hooks with linters or tests.
 pub const HOOKS: Duration = Duration::from_secs(600);
 const NETWORK: Duration = Duration::from_secs(120);
-const MAX_DIFF: u64 = 2 * 1024 * 1024;
+pub const MAX_DIFF: u64 = 2 * 1024 * 1024;
 
-fn raw(repo: &Path, args: &[&str], stdin: Option<Vec<u8>>, timeout: Duration) -> Res<Output> {
+pub fn raw(repo: &Path, args: &[&str], stdin: Option<Vec<u8>>, timeout: Duration) -> Res<Output> {
     let mut c = command("git");
     c.arg("-C")
         .arg(repo)
@@ -282,7 +282,7 @@ pub fn blob(repo: &Path, rev: &str, path: &str) -> Res<Vec<u8>> {
     checked(raw(repo, &["cat-file", "blob", &spec], None, LOCAL)?)
 }
 
-fn worktree_file(repo: &Path, path: &str) -> Res<Vec<u8>> {
+pub fn worktree_file(repo: &Path, path: &str) -> Res<Vec<u8>> {
     let full = repo.join(path);
     let Ok(meta) = fs::symlink_metadata(&full) else { return Ok(vec![]) };
     if meta.is_symlink() {
@@ -298,7 +298,7 @@ fn worktree_file(repo: &Path, path: &str) -> Res<Vec<u8>> {
     fs::read(&full).map_err(|e| e.to_string())
 }
 
-fn pair(a: Res<Vec<u8>>, b: Res<Vec<u8>>) -> FilePair {
+pub fn pair(a: Res<Vec<u8>>, b: Res<Vec<u8>>) -> FilePair {
     let note = |n: String| FilePair { note: Some(n), ..Default::default() };
     match (a, b) {
         (Err(e), _) | (_, Err(e)) => note(e),
