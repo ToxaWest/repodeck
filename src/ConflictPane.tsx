@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { api, type Conflict } from './api'
+import { findBlocks } from './conflicts'
 import { errorText, t } from './i18n'
 
 const MergeTool = lazy(() => import('./MergeTool'))
@@ -28,6 +29,15 @@ export function ConflictPane({ repo, path, operation, branch, busy, onResolve }:
     // The file may have been edited since it was read.
     try { setC(await api.conflict(repo, path)); setOpen(true) } catch (e) { setError(errorText(e)) }
   }
+  // Someone, an agent for example, may have resolved it in the file itself.
+  const done = !!c?.text && c.ours !== null && c.theirs !== null && !findBlocks(c.merged.split(/\r?\n/)).length
+  const useFile = async () => {
+    try {
+      const fresh = await api.conflict(repo, path)
+      setC(fresh)
+      if (!findBlocks(fresh.merged.split(/\r?\n/)).length) await onResolve('text', fresh.merged)
+    } catch (e) { setError(errorText(e)) }
+  }
   return (
     <div className="conflict">
       <h3 className="wrap">{t('conflictIn', path)}</h3>
@@ -38,6 +48,7 @@ export function ConflictPane({ repo, path, operation, branch, busy, onResolve }:
           {c.theirs === null && <p className="warn">{t('deletedBy', theirs)}</p>}
           {!c.text && <p className="muted">{t('binaryConflict')}</p>}
           {c.text && c.ours !== null && c.theirs !== null && <button className="primary" disabled={busy} onClick={() => void start()}>{t('resolveConflict')}</button>}
+          {done && <><p className="muted">{t('noMarkers')}</p><button disabled={busy} onClick={() => void useFile()}>{t('useFile')}</button></>}
           <button disabled={busy} onClick={() => void onResolve('ours')}>{t('takeWhole', ours)}</button>
           <button disabled={busy} onClick={() => void onResolve('theirs')}>{t('takeWhole', theirs)}</button>
         </>

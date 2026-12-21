@@ -53,4 +53,27 @@ export const editorOptions = {
   wordBasedSuggestions: 'off' as const,
 }
 
+/** Replaces `len` lines from `at`, as one step for undo. */
+export function replaceLines(e: monaco.editor.ICodeEditor, at: number, len: number, lines: string[]) {
+  const model = e.getModel()!
+  const eol = model.getEOL()
+  const count = model.getLineCount()
+  let range: monaco.Range
+  let text: string
+  if (at === 1 && (len >= count || model.getValueLength() === 0)) {
+    range = model.getFullModelRange()
+    text = lines.join(eol)
+  } else if (at + len > count) {
+    // Up to the end of the file: the line break before goes with the lines.
+    range = new monaco.Range(at - 1, model.getLineMaxColumn(at - 1), count, model.getLineMaxColumn(count))
+    text = lines.map(l => eol + l).join('')
+  } else {
+    range = new monaco.Range(at, 1, at + len, 1)
+    text = lines.map(l => l + eol).join('')
+  }
+  e.pushUndoStop()
+  e.executeEdits('repodeck', [{ range, text }])
+  e.pushUndoStop()
+}
+
 export { monaco }

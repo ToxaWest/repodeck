@@ -199,9 +199,19 @@ export function App() {
 
   // Git has already written a message for the merge commit.
   const merging = status?.operation === 'merge'
+  const [mergeDrafts, setMergeDrafts] = useStored<Record<string, string>>('mergeDrafts', {})
   useEffect(() => {
-    if (merging) api.mergeMessage(repo).then(m => setDrafts(d => (d[repo]?.trim() ? d : { ...d, [repo]: m })), () => {})
-  }, [repo, merging, setDrafts])
+    if (merging) {
+      api.mergeMessage(repo).then(m => {
+        setDrafts(d => (d[repo]?.trim() ? d : { ...d, [repo]: m }))
+        setMergeDrafts(d => ({ ...d, [repo]: m }))
+      }, () => {})
+    } else if (status && mergeDrafts[repo] !== undefined) {
+      // The merge was finished or cancelled, maybe in a terminal: its message is not for the next commit.
+      setDrafts(d => (d[repo] === mergeDrafts[repo] ? { ...d, [repo]: '' } : d))
+      setMergeDrafts(({ [repo]: _, ...rest }) => rest)
+    }
+  }, [repo, merging, !status]) // eslint-disable-line
 
   useEffect(() => {
     let stale = false

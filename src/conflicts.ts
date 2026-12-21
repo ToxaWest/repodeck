@@ -17,9 +17,3 @@ export function findBlocks(lines: string[]): Block[] {
   })
   return blocks
 }
-
-/** The line, from 1, where `part` begins in `lines`, or 0. */
-export function locate(lines: string[], part: string[]) {
-  if (!part.length) return 0
-  return lines.findIndex((_, i) => part.every((p, n) => lines[i + n] === p)) + 1
-}

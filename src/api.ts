@@ -37,7 +37,7 @@ export type Op =
   | { op: 'stash'; message: string }
   | { op: 'stashPop' | 'stashDrop'; hash: string }
 export type Stash = { hash: string; time: number; subject: string }
-export type Conflict = { ours: string | null; theirs: string | null; merged: string; text: boolean }
+export type Conflict = { base: string | null; ours: string | null; theirs: string | null; merged: string; text: boolean }
 export type Version = Change & { hash: string; author: string; email: string; time: number; subject: string }
 export type Origin = { hash: string; author: string; email: string; time: number; subject: string; previous: [string, string] | null }
 export type Blame = { commits: Origin[]; lines: number[]; text: string }

@@ -149,13 +149,25 @@ header .views { margin: 0 4px; }
 dialog.wide { width: 96vw; max-width: none; height: 92vh; max-height: none; }
 dialog.wide[open] { display: flex; flex-direction: column; }
 dialog.wide .modal-body { flex: 1; max-height: none; min-height: 0; gap: 8px; }
-.merge { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 6px; }
+.merge { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 44px 1.1fr 44px 1fr; gap: 0; }
 .merge section { gap: 4px; align-items: stretch !important; min-width: 0; min-height: 0; }
 .merge-bar button { padding: 3px 10px; }
-.side-ours { background: #2f4a6b66; }
-.side-theirs { background: #4b3f6b66; }
-.side-ours.now { background: #2f5f9e88; }
-.side-theirs.now { background: #6a4fa388; }
+.side-ours { background: #2f4a6b77; }
+.side-theirs { background: #4b3f6b88; }
+.side-both { background: #3d456b88; }
+.side-edited, .side-none { background: #3a3d4488; }
+.side-open { background: #6b303477; }
+.dropped { opacity: .4; }
+.side-gap { border-top: 2px solid #6f737a; }
+.side-gap.below { border-top: 0; border-bottom: 2px solid #6f737a; }
+.now { box-shadow: inset 3px 0 0 #a8adb8; }
+.merge-strip { position: relative; overflow: hidden; margin-top: 24px; }
+.merge-strip > div { position: absolute; left: 0; right: 0; height: 18px; display: flex; justify-content: center; }
+.merge-strip button { width: 22px; height: 18px; padding: 0; line-height: 16px; border: 0; background: none; color: var(--muted); }
+.merge-strip button:hover, .merge-strip button:focus-visible { color: #fff; background: #4b5059; }
+.revert-arrow { cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.revert-arrow::before { content: '»'; color: #a8adb8; font-size: 16px; line-height: 1; }
+.revert-arrow:hover::before { color: #fff; }
 .conflict { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 24px; max-width: 560px; }
 .stash-new { display: flex; gap: 6px; padding: 8px 12px; }
 .stash { display: flex; flex-direction: column; padding: 6px 12px 4px 14px; border-top: 1px solid var(--line); }

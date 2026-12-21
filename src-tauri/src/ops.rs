@@ -159,6 +159,8 @@ fn stash_ref(repo: &Path, hash: &str) -> Res<String> {
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Conflict {
+    /// None when both sides added the file.
+    pub base: Option<String>,
     /// None when that side deleted the file.
     pub ours: Option<String>,
     pub theirs: Option<String>,
@@ -174,17 +176,17 @@ pub fn conflict(repo: &Path, path: &str) -> Res<Conflict> {
         has(n).then(|| crate::git::blob(repo, &format!(":{n}"), path)).transpose()
     };
     let merged = fs::read(inside(repo, path)?).unwrap_or_default();
-    let all = (side('2'), side('3'), String::from_utf8(merged));
-    if let (Ok(o), Ok(t), Ok(merged)) = all {
+    let all = (side('1'), side('2'), side('3'), String::from_utf8(merged));
+    if let (Ok(b), Ok(o), Ok(t), Ok(merged)) = all {
         let s = |b: Option<Vec<u8>>| b.map(String::from_utf8).transpose();
-        if let (Ok(ours), Ok(theirs)) = (s(o), s(t)) {
+        if let (Ok(base), Ok(ours), Ok(theirs)) = (s(b), s(o), s(t)) {
             if !merged.contains('\0') {
-                return Ok(Conflict { ours, theirs, merged, text: true });
+                return Ok(Conflict { base, ours, theirs, merged, text: true });
             }
         }
     }
     let mark = |n: char| has(n).then(String::new);
-    Ok(Conflict { ours: mark('2'), theirs: mark('3'), merged: String::new(), text: false })
+    Ok(Conflict { base: None, ours: mark('2'), theirs: mark('3'), merged: String::new(), text: false })
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq)]
