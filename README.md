@@ -16,9 +16,13 @@ npm run tauri dev                    # run
 npm run tauri build                  # bundle for the current machine
 ```
 
-GitHub Actions builds one universal `.dmg` and an `.AppImage`; download them from the run's artifacts.
+GitHub Actions builds one universal `.dmg` and an `.AppImage` for every push to `main`.
+To release, set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, then push a tag such as `v0.1.0`.
+The files are attached to a draft release, which you publish on GitHub.
 
 ## Installing
+
+Download the file for your system from [Releases](https://github.com/ToxaWest/repodeck/releases).
 
 **macOS:** the app is not notarized by Apple. If macOS blocks a downloaded copy, run
 `xattr -dr com.apple.quarantine /Applications/RepoDeck.app` once.
