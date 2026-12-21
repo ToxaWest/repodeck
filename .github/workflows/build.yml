@@ -55,8 +55,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: files, merge-multiple: true }
-      # A draft: it becomes public only when someone publishes it.
-      - run: gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "RepoDeck $TAG" --generate-notes
+      # The release may already exist if the tag was made on the Releases page. Otherwise make a
+      # draft, which becomes public only when someone publishes it.
+      - run: |
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --draft --verify-tag --title "RepoDeck $TAG" --generate-notes
+          gh release upload "$TAG" files/* --clobber
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          GH_REPO: ${{ github.repository }}
