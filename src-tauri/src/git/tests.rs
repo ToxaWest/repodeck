@@ -95,7 +95,7 @@ fn failed_hook_unstages_new_files() {
     let t = setup();
     let h = t.r.join(".git/hooks/pre-commit");
     fs::create_dir_all(h.parent().unwrap()).unwrap();
-    fs::write(&h, "#!/bin/sh\necho lint failed >&2\nexit 1\n").unwrap();
+    fs::write(&h, "#!/bin/sh\ntest -z \"$GIT_LITERAL_PATHSPECS\" || exit 0\necho lint failed >&2\nexit 1\n").unwrap();
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&h, fs::Permissions::from_mode(0o755)).unwrap();
     t.w("n.txt", "x");
@@ -181,7 +181,9 @@ fn conflicting_rebase_is_rolled_back() {
     t.w("a.txt", "local\n");
     t.commit(&["a.txt"], "local").unwrap();
     assert!(pull(&t.r, false).is_err());
-    assert!(pull(&t.r, true).unwrap_err().contains("@rebase_conflict"));
+    assert_eq!(pull(&t.r, true).unwrap_err(), "@conflict");
+    assert_eq!(t.st().operation.as_deref(), Some("rebase"));
+    abort(&t.r).unwrap();
     let s = t.st();
     assert_eq!((s.operation, s.unpushed, s.behind), (None, 1, 1));
     assert_eq!(fs::read_to_string(t.r.join("a.txt")).unwrap(), "local\n");
@@ -224,4 +226,100 @@ fn binary_and_large_files_have_a_note() {
     fs::write(t.r.join("big"), vec![b'a'; 3 * 1024 * 1024]).unwrap();
     assert!(worktree_pair(&t.r, "bin", None).unwrap().note.unwrap().contains("@binary"));
     assert!(worktree_pair(&t.r, "big", None).unwrap().note.unwrap().contains("@large"));
+}
+
+/// A feature branch that is pushed, while main got two commits from someone else.
+fn feature_behind_main(t: &T, file: &str) {
+    switch(&t.r, "IB-1", SwitchMode::Create).unwrap();
+    t.w("a.txt", "feature\n");
+    t.commit(&["a.txt"], "feature").unwrap();
+    push(&t.r).unwrap();
+    t.remote_change(file, "main\n");
+    let o = t.base.join("other");
+    fs::write(o.join("more.txt"), "x").unwrap();
+    git(&o, &["add", "."]).unwrap();
+    git(&o, &["commit", "-qm", "second"]).unwrap();
+    git(&o, &["push", "-q"]).unwrap();
+}
+
+#[test]
+fn pull_another_branch_into_the_current_one() {
+    let t = setup();
+    feature_behind_main(&t, "b.txt");
+    t.run(&["config", "pull.ff", "only"]);
+    pull_from(&t.r, "origin", "main", PullMode::Merge).unwrap();
+    assert_eq!(fs::read_to_string(t.r.join("b.txt")).unwrap(), "main\n");
+    let s = t.st();
+    // Two commits from main and the merge would be sent, but only the merge is ours.
+    assert_eq!((s.branch.as_deref(), s.ahead, s.unpushed, s.can_amend), (Some("IB-1"), 3, 1, true));
+    assert_eq!(unpushed(&t.r).unwrap().len(), 1);
+    assert_eq!(s.push_target.as_deref(), Some("origin/IB-1"));
+    assert!(pull_from(&t.r, "origin", "--upload-pack=x", PullMode::Merge).is_err());
+    assert!(pull_from(&t.r, "ext::x", "main", PullMode::Merge).is_err());
+}
+
+#[test]
+fn conflicting_merge_can_be_aborted_or_finished() {
+    let t = setup();
+    feature_behind_main(&t, "a.txt");
+    let pull = || pull_from(&t.r, "origin", "main", PullMode::Merge).unwrap_err();
+    assert_eq!(pull(), "@conflict");
+    assert_eq!(t.st().operation.as_deref(), Some("merge"));
+    assert_eq!(pull(), "@operation");
+    abort(&t.r).unwrap();
+    assert_eq!((t.st().operation, t.st().changes.len()), (None, 0));
+
+    pull();
+    assert!(merge_message(&t.r).unwrap().starts_with("Merge branch 'main'"));
+    t.w("a.txt", "both\n");
+    t.w("notes.txt", "mine");
+    let all: Vec<String> =
+        t.st().changes.into_iter().filter(|c| c.kind != Kind::Untracked).map(|c| c.path).collect();
+    commit(&t.r, &all, &merge_message(&t.r).unwrap(), false).unwrap();
+    assert_eq!((t.st().operation, t.st().unpushed), (None, 1));
+    assert_eq!(t.kinds(), vec![("notes.txt".into(), Kind::Untracked)]);
+}
+
+#[test]
+fn fast_forwarded_commits_of_others_cannot_be_amended() {
+    let t = setup();
+    switch(&t.r, "IB-2", SwitchMode::Create).unwrap();
+    push(&t.r).unwrap();
+    t.remote_change("a.txt", "main\n");
+    pull_from(&t.r, "origin", "main", PullMode::Ff).unwrap();
+    let s = t.st();
+    assert_eq!((s.unpushed, s.can_amend), (1, false));
+    assert_eq!(commit(&t.r, &[], "x", true).unwrap_err(), "@amend_pushed");
+}
+
+#[test]
+fn log_shows_all_branches_and_filters() {
+    use crate::log::{containing, log, Query};
+    let t = setup();
+    feature_behind_main(&t, "b.txt");
+    fetch(&t.r).unwrap();
+    let q = |rev: Option<&str>, text: &str, author: &str| Query {
+        rev: rev.map(Into::into), text: text.into(), author: author.into(), skip: 0, limit: 50,
+    };
+    let subjects = |q: &Query| log(&t.r, q).unwrap().into_iter().map(|e| e.subject).collect::<Vec<_>>();
+    assert_eq!(subjects(&q(None, "", "")).len(), 4);
+    assert_eq!(subjects(&q(Some("refs/heads/IB-1"), "", "")), ["feature", "init"]);
+    assert_eq!(subjects(&q(None, "FEAT", "")), ["feature"]);
+    assert!(subjects(&q(None, "", "nobody")).is_empty());
+    assert!(log(&t.r, &q(Some("--output=x"), "", "")).is_err());
+
+    pull_from(&t.r, "origin", "main", PullMode::Merge).unwrap();
+    let all = log(&t.r, &q(None, "", "")).unwrap();
+    assert_eq!(all[0].parents.len(), 2);
+    assert!(all[0].refs.contains(&"HEAD".to_string()) && all[0].refs.contains(&"refs/heads/IB-1".to_string()));
+    assert_eq!(log(&t.r, &q(None, &all[1].hash[..8], "")).unwrap()[0].hash, all[1].hash);
+    assert_eq!(containing(&t.r, &all[0].hash).unwrap(), ["IB-1"]);
+
+    let b = branches(&t.r).unwrap();
+    let find = |n: &str| b.iter().find(|b| b.name == n).map(|b| (b.ahead, b.behind)).unwrap();
+    assert_eq!((find("main"), find("IB-1")), ((0, 2), (3, 0)));
+
+    let empty = tempfile::tempdir().unwrap();
+    git(empty.path(), &["init", "-q"]).unwrap();
+    assert!(log(empty.path(), &q(None, "", "")).unwrap().is_empty());
 }

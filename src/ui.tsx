@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import type { Change } from './api'
 import { t } from './i18n'
 import { baseName, dirName } from './store'
@@ -14,6 +14,7 @@ const paths = {
   folder: 'M2 4.5h4l1.5 1.5H14v7H2z',
   close: 'M4 4l8 8M12 4l-8 8',
   plus: 'M8 3v10M3 8h10',
+  chevron: 'M4 6.5l4 4 4-4',
   user: 'M8 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM3 13.5c0-2.5 2-4 5-4s5 1.5 5 4',
   split: 'M2.5 3h11v10h-11zM8 3v10',
 }
@@ -29,11 +30,11 @@ export function IconButton(p: { icon: keyof typeof paths; label: string; onClick
   )
 }
 
-export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode }) {
+export function Modal({ title, onClose, children, footer, wide }: { wide?: boolean; title: string; onClose: () => void; children: ReactNode; footer: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => ref.current?.showModal(), [])
   return (
-    <dialog ref={ref} aria-label={title} onCancel={e => { e.preventDefault(); onClose() }}>
+    <dialog ref={ref} className={wide ? 'wide' : undefined} aria-label={title} onCancel={e => { e.preventDefault(); onClose() }}>
       <h2>{title}</h2>
       <div className="modal-body">{children}</div>
       <footer>{footer}</footer>
@@ -41,12 +42,13 @@ export function Modal({ title, onClose, children, footer }: { title: string; onC
   )
 }
 
-export function FileRow({ file, active, onSelect, check, onDiscard }: {
+export function FileRow({ file, active, onSelect, check, onDiscard, hideDir }: {
   file: Change
   active: boolean
   onSelect: () => void
   check?: { on: boolean; set: (on: boolean) => void }
   onDiscard?: () => void
+  hideDir?: boolean
 }) {
   const name = baseName(file.path)
   return (
@@ -54,15 +56,15 @@ export function FileRow({ file, active, onSelect, check, onDiscard }: {
       {check && <input type="checkbox" aria-label={t('includeFile', file.path)} checked={check.on} onChange={e => check.set(e.target.checked)} />}
       <button className="row-main" onClick={onSelect} title={file.orig ? `${file.orig} → ${file.path}` : file.path}>
         <span className={`fname k-${file.kind}`}>{name}</span>
-        <span className="muted ellipsis">{dirName(file.path)}</span>
+        {!hideDir && <span className="muted ellipsis">{dirName(file.path)}</span>}
       </button>
       {onDiscard && file.kind !== 'conflict' && <IconButton icon="undo" label={t('revertFile', name)} onClick={onDiscard} />}
     </div>
   )
 }
 
-/** Drag handle that changes the width of the panel on its left. */
-export function Splitter({ width, setWidth }: { width: number; setWidth: (w: number) => void }) {
+/** Drag handle for the width of the panel on its left, or on its right. */
+export function Splitter({ width, setWidth, right }: { width: number; setWidth: (w: number) => void; right?: boolean }) {
   const start = useRef<{ x: number; w: number } | null>(null)
   return (
     <div
@@ -71,8 +73,54 @@ export function Splitter({ width, setWidth }: { width: number; setWidth: (w: num
         e.currentTarget.setPointerCapture(e.pointerId)
         start.current = { x: e.clientX, w: width }
       }}
-      onPointerMove={e => start.current && setWidth(Math.min(600, Math.max(220, start.current.w + e.clientX - start.current.x)))}
+      onPointerMove={e => start.current && setWidth(Math.min(600, Math.max(220, start.current.w + (e.clientX - start.current.x) * (right ? -1 : 1))))}
       onPointerUp={() => (start.current = null)}
     />
+  )
+}
+
+export type MenuItem = { label: string; run: () => void; disabled?: boolean } | 'line'
+export type MenuAt = { x: number; y: number; items: MenuItem[] }
+
+export function ContextMenu({ at, onClose }: { at: MenuAt; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState({ left: at.x, top: at.y })
+  useLayoutEffect(() => {
+    const r = ref.current!.getBoundingClientRect()
+    setPos({ left: Math.max(4, Math.min(at.x, innerWidth - r.width - 8)), top: Math.max(4, Math.min(at.y, innerHeight - r.height - 8)) })
+    ref.current!.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
+  }, [at])
+  return (
+    <div className="menu-back" onMouseDown={onClose} onContextMenu={e => { e.preventDefault(); onClose() }}>
+      <div
+        className="menu context" role="menu" ref={ref} style={pos} onMouseDown={e => e.stopPropagation()}
+        onKeyDown={e => {
+          if (e.key === 'Escape') return onClose()
+          const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+          if (!step) return
+          e.preventDefault()
+          const all = [...ref.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+          all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length]?.focus()
+        }}
+      >
+        {at.items.map((m, i) => m === 'line' ? <hr key={i} /> : (
+          <button key={i} role="menuitem" className="row" disabled={m.disabled} onClick={() => { onClose(); m.run() }}>{m.label}</button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function Prompt({ title, label, initial, action, cancel, onSubmit, onClose }: {
+  title: string; label: string; initial: string; action: string; cancel: string; onSubmit: (v: string) => void; onClose: () => void
+}) {
+  const [v, setV] = useState(initial)
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => input.current?.select(), [])
+  const submit = () => v.trim() && v.trim() !== initial && onSubmit(v.trim())
+  return (
+    <Modal title={title} onClose={onClose} footer={<><button onClick={onClose}>{cancel}</button><button className="primary" disabled={!v.trim() || v.trim() === initial} onClick={submit}>{action}</button></>}>
+      <label className="field">{label}<input ref={input} value={v} onChange={e => setV(e.target.value)} onKeyDown={e => e.key === 'Enter' && submit()} /></label>
+    </Modal>
   )
 }

@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod git;
+mod log;
+mod ops;
 mod run;
 mod scan;
 mod setup;
@@ -71,6 +73,46 @@ async fn pull(repo: PathBuf, rebase: bool) -> Res<()> {
     bg(move || git::pull(&repo, rebase)).await
 }
 #[tauri::command]
+async fn pull_from(repo: PathBuf, remote: String, branch: String, mode: git::PullMode) -> Res<()> {
+    bg(move || git::pull_from(&repo, &remote, &branch, mode)).await
+}
+#[tauri::command]
+async fn log_page(repo: PathBuf, query: log::Query) -> Res<Vec<log::Entry>> {
+    bg(move || log::log(&repo, &query)).await
+}
+#[tauri::command]
+async fn containing(repo: PathBuf, hash: String) -> Res<Vec<String>> {
+    bg(move || log::containing(&repo, &hash)).await
+}
+#[tauri::command]
+async fn run_op(repo: PathBuf, op: ops::Op) -> Res<()> {
+    bg(move || ops::run(&repo, &op)).await
+}
+#[tauri::command]
+async fn stashes(repo: PathBuf) -> Res<Vec<ops::Stash>> {
+    bg(move || ops::stashes(&repo)).await
+}
+#[tauri::command]
+async fn conflict(repo: PathBuf, path: String) -> Res<ops::Conflict> {
+    bg(move || ops::conflict(&repo, &path)).await
+}
+#[tauri::command]
+async fn resolve(repo: PathBuf, path: String, side: ops::Side, text: Option<String>) -> Res<()> {
+    bg(move || ops::resolve(&repo, &path, side, text.as_deref())).await
+}
+#[tauri::command]
+async fn save_file(repo: PathBuf, path: String, before: String, text: String) -> Res<()> {
+    bg(move || ops::save_file(&repo, &path, &before, &text)).await
+}
+#[tauri::command]
+async fn abort(repo: PathBuf) -> Res<()> {
+    bg(move || git::abort(&repo)).await
+}
+#[tauri::command]
+async fn merge_message(repo: PathBuf) -> Res<String> {
+    bg(move || git::merge_message(&repo)).await
+}
+#[tauri::command]
 async fn branches(repo: PathBuf) -> Res<Vec<Branch>> {
     bg(move || git::branches(&repo)).await
 }
@@ -118,7 +160,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             scan, home_dir, status, unpushed, commit_files, worktree_pair, commit_pair, commit,
-            last_message, discard, push, fetch, pull, branches, switch_branch, open_in,
+            last_message, discard, push, fetch, pull, pull_from, log_page, containing, run_op, stashes, conflict, resolve, save_file, abort, merge_message, branches, switch_branch, open_in,
             remotes, save_remote, remove_remote, identity, set_identity, check_init, init_repo
         ])
         .run(tauri::generate_context!())

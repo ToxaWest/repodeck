@@ -1,7 +1,8 @@
 # RepoDeck
 
 Finds the Git repositories in the folders you choose and shows what is not committed or not pushed.
-Review the diff, commit, push, pull and switch branches in one window. macOS (Apple Silicon and Intel) and Linux. English and Ukrainian.
+It covers the everyday Git work that otherwise needs an IDE: review and edit the diff, commit, push, pull from any branch,
+resolve conflicts in three panes, browse the log, merge, rebase, cherry-pick, revert and stash. macOS (Apple Silicon and Intel) and Linux. English and Ukrainian.
 
 Built with Tauri 2, React, TypeScript and Monaco. It runs the system `git`, so your SSH keys, credential helpers and hooks apply.
 

@@ -1,92 +1,84 @@
-import 'monaco-editor/features/register.all.js'
-import * as monaco from 'monaco-editor/editor/editor.api.js'
-import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import type { FilePair } from './api'
+import { createModel, editorOptions, monaco } from './monaco'
 
-// Syntax colours only. The full language services would add several megabytes of workers.
-import.meta.glob('/node_modules/monaco-editor/esm/vs/languages/definitions/*/register.js', { eager: true })
-const byExtension: Record<string, string> = { json: 'javascript', jsonc: 'javascript', vue: 'html', svelte: 'html', astro: 'html' }
+export type Edit = {
+  /** Called on every change, so that a read already under way is not shown over it. */
+  touch: () => void
+  save: (before: string, text: string) => Promise<boolean>
+}
 
-self.MonacoEnvironment = { getWorker: () => new EditorWorker() }
-
-monaco.editor.defineTheme('repodeck', {
-  base: 'vs-dark',
-  inherit: true,
-  rules: [
-    { token: 'keyword', foreground: 'CF8E6D' },
-    { token: 'string', foreground: '6AAB73' },
-    { token: 'number', foreground: '2AACB8' },
-    { token: 'comment', foreground: '7A7E85' },
-    { token: 'type', foreground: 'BCBEC4' },
-    { token: 'identifier', foreground: 'BCBEC4' },
-    { token: 'delimiter', foreground: 'BCBEC4' },
-  ],
-  colors: {
-    'editor.background': '#1E1F22',
-    'editor.foreground': '#BCBEC4',
-    'editorLineNumber.foreground': '#4B5059',
-    'diffEditor.insertedLineBackground': '#29443699',
-    'diffEditor.insertedTextBackground': '#3C6B4F88',
-    'diffEditor.removedLineBackground': '#45302B99',
-    'diffEditor.removedTextBackground': '#74433A88',
-    'diffEditor.unchangedRegionBackground': '#2B2D30',
-  },
-})
-
-let seq = 0
-
-export default function Diff({ pair, path, sideBySide }: { pair: FilePair; path: string; sideBySide: boolean }) {
+/** Mounted once per file. With `edit`, the right side can be changed and is saved by itself. */
+export default function Diff({ pair, path, sideBySide, edit, go }: {
+  pair: FilePair
+  path: string
+  sideBySide: boolean
+  edit?: Edit
+  go: RefObject<((to: 'next' | 'previous') => void) | null>
+}) {
   const host = useRef<HTMLDivElement>(null)
   const editor = useRef<monaco.editor.IStandaloneDiffEditor>(null)
-  const shown = useRef('')
+  const latest = useRef(edit)
+  latest.current = edit
+  /** What is on disk, as far as this editor knows. */
+  const disk = useRef(pair.modified)
+  const editable = !!edit && pair.editable
 
   useEffect(() => {
     const e = monaco.editor.createDiffEditor(host.current!, {
-      theme: 'repodeck',
-      readOnly: true,
-      bracketPairColorization: { enabled: false },
-      automaticLayout: true,
-      fontSize: 13,
-      fontFamily: '"JetBrains Mono", Menlo, "DejaVu Sans Mono", monospace',
-      minimap: { enabled: false },
-      scrollBeyondLastLine: false,
+      ...editorOptions,
+      originalEditable: false,
       renderOverviewRuler: true,
+      renderMarginRevertIcon: true,
       hideUnchangedRegions: { enabled: true },
       useInlineViewWhenSpaceIsLimited: false,
     })
+    const model = { original: createModel(pair.original, path), modified: createModel(pair.modified, path) }
+    e.setModel(model)
     editor.current = e
+    go.current = to => e.goToDiff(to)
+
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let saving = Promise.resolve()
+    const save = () => {
+      timer = undefined
+      const text = model.modified.getValue()
+      saving = saving.then(async () => {
+        if (text === disk.current || !latest.current) return
+        const before = disk.current
+        disk.current = text
+        // After a refusal the next read brings in what is really there.
+        if (!(await latest.current.save(before, text))) disk.current = ''
+      })
+    }
+    const sub = model.modified.onDidChangeContent(c => {
+      if (c.isFlush) return
+      latest.current?.touch()
+      clearTimeout(timer)
+      timer = setTimeout(save, 500)
+    })
     return () => {
-      const m = e.getModel()
+      if (timer) { clearTimeout(timer); save() }
+      sub.dispose()
+      go.current = null
       e.dispose()
-      m?.original.dispose()
-      m?.modified.dispose()
-      shown.current = ''
+      model.original.dispose()
+      model.modified.dispose()
     }
-  }, [])
+  }, []) // eslint-disable-line
 
   useEffect(() => {
-    editor.current?.updateOptions({ renderSideBySide: sideBySide })
-  }, [sideBySide])
+    editor.current?.updateOptions({ renderSideBySide: sideBySide, readOnly: !editable })
+  }, [sideBySide, editable])
 
+  // The file changed on disk: show it and keep the scroll position.
   useEffect(() => {
-    const e = editor.current!
-    const old = e.getModel()
-    if (old && shown.current === path) {
-      // The same file changed on disk: keep the scroll position.
-      if (old.original.getValue() !== pair.original) old.original.setValue(pair.original)
-      if (old.modified.getValue() !== pair.modified) old.modified.setValue(pair.modified)
-      return
-    }
-    const id = ++seq
-    // The language is detected from the file name in the URI.
-    const model = (side: string, text: string) =>
-      monaco.editor.createModel(text, byExtension[path.slice(path.lastIndexOf('.') + 1)], monaco.Uri.from({ scheme: 'repodeck', authority: `${side}${id}`, path: `/${path}` }))
-    e.setModel({ original: model('a', pair.original), modified: model('b', pair.modified) })
-    shown.current = path
-    old?.original.dispose()
-    old?.modified.dispose()
-  }, [pair, path])
+    const m = editor.current?.getModel()
+    if (!m) return
+    if (m.original.getValue() !== pair.original) m.original.setValue(pair.original)
+    if (m.modified.getValue() !== pair.modified) m.modified.setValue(pair.modified)
+    disk.current = pair.modified
+  }, [pair])
 
   return <div className="diff-host" ref={host} />
 }

@@ -1,18 +1,21 @@
 import { open } from '@tauri-apps/plugin-dialog'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, type Change, type Commit, type FilePair, type Identity, type Profile, type Status } from './api'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { api, type Change, type Commit, type FilePair, type Branch, type Identity, type LogEntry, type Op, type Profile, type Stash, type Status } from './api'
 import { BranchMenu } from './BranchMenu'
+import { ConflictPane } from './ConflictPane'
+import { DiffPane } from './DiffPane'
 import { InitDialog } from './InitDialog'
 import { ProjectDialog } from './ProjectDialog'
+import { LogView } from './LogView'
+import { PullDialog } from './PullDialog'
 import { Settings } from './Settings'
+import { StashList } from './StashList'
 import { count, errorText, locale, setLang, t } from './i18n'
 import { baseName, dirName, emptyConfig, pool, useStored, type Config } from './store'
-import { FileRow, Icon, IconButton, Modal, Splitter } from './ui'
-
-const Diff = lazy(() => import('./Diff'))
+import { ContextMenu, FileRow, Icon, IconButton, Modal, Prompt, Splitter, type MenuAt, type MenuItem } from './ui'
 
 type Entry = { status?: Status; error?: string }
-type Toast = { id: number; text: string; error: boolean }
+type Toast = { id: number; text: string; error: boolean; repo?: string }
 type Selected = { file: Change; commit?: Commit }
 type Confirm = { title: string; body: string; files: string[]; action: string; run: () => void }
 
@@ -26,6 +29,7 @@ export function App() {
   const [drafts, setDrafts] = useStored<Record<string, string>>('drafts', {})
   const [onlyAttention, setOnlyAttention] = useStored('onlyAttention', true)
   const [sideBySide, setSideBySide] = useStored('sideBySide', true)
+  const [view, setView] = useStored<'commit' | 'log'>('view', 'commit')
   const [leftW, setLeftW] = useStored('leftW', 290)
   const [midW, setMidW] = useStored('midW', 370)
 
@@ -33,7 +37,13 @@ export function App() {
   const [busy, setBusy] = useState<Record<string, string>>({})
   const [scanning, setScanning] = useState(false)
   const [query, setQuery] = useState('')
-  const [tab, setTab] = useState<'changes' | 'commits'>('changes')
+  const [tab, setTab] = useState<'changes' | 'commits' | 'stash'>('changes')
+  const [stashes, setStashes] = useState<Stash[]>([])
+  const [menu, setMenu] = useState<MenuAt | null>(null)
+  const [prompt, setPrompt] = useState<{ title: string; label: string; initial: string; action: string; run: (v: string) => void } | null>(null)
+  /** Grows after every action, because not all of them change the status. */
+  const [rev, setRev] = useState(0)
+  const edits = useRef(0)
   const [commits, setCommits] = useState<Commit[]>([])
   const [openCommit, setOpenCommit] = useState<{ hash: string; files: Change[] } | null>(null)
   const [selected, setSelected] = useState<Selected | null>(null)
@@ -42,6 +52,7 @@ export function App() {
   const [amend, setAmend] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showProject, setShowProject] = useState(false)
+  const [showPull, setShowPull] = useState(false)
   const [initDir, setInitDir] = useState('')
   const [identity, setIdentity] = useState<Identity | null>(null)
   const [showBranches, setShowBranches] = useState(false)
@@ -58,9 +69,9 @@ export function App() {
   const changes = status?.changes ?? []
   const tilde = (p: string) => (home && p.startsWith(home) ? `~${p.slice(home.length)}` : p)
 
-  const toast = useCallback((text: string, error = false) => {
+  const toast = useCallback((text: string, error = false, repo?: string) => {
     const id = Date.now() + Math.random()
-    setToasts(l => [...l.slice(-3), { id, text, error }])
+    setToasts(l => [...l.slice(-3), { id, text, error, repo }])
     // Errors stay until they are closed: git output takes time to read.
     if (!error) setTimeout(() => setToasts(l => l.filter(x => x.id !== id)), 4000)
   }, [])
@@ -103,12 +114,15 @@ export function App() {
     let success = true
     try {
       await fn()
+      // The earlier failure in this project is no longer news.
+      setToasts(l => l.filter(x => !x.error || x.repo !== path))
       if (done) toast(`${baseName(path)}: ${done}`)
     } catch (e) {
       success = false
-      toast(`${baseName(path)}: ${errorText(e)}`, true)
+      toast(`${baseName(path)}: ${errorText(e)}`, true, path)
     }
     await refresh(path)
+    setRev(n => n + 1)
     // The ref too: "Commit and Push" starts the push before the next render.
     const { [path]: _, ...rest } = busyRef.current
     busyRef.current = rest
@@ -180,6 +194,22 @@ export function App() {
     if (repo) void loadIdentity(repo)
   }, [repo, loadIdentity])
 
+  // Git has already written a message for the merge commit.
+  const merging = status?.operation === 'merge'
+  useEffect(() => {
+    if (merging) api.mergeMessage(repo).then(m => setDrafts(d => (d[repo]?.trim() ? d : { ...d, [repo]: m })), () => {})
+  }, [repo, merging, setDrafts])
+
+  useEffect(() => {
+    let stale = false
+    setStashes([])
+    if (repo) api.stashes(repo).then(s => !stale && setStashes(s), () => {})
+    return () => { stale = true }
+  }, [repo])
+  useEffect(() => {
+    if (repoRef.current) api.stashes(repoRef.current).then(setStashes, () => {})
+  }, [status, rev])
+
   // A committed or reverted file has nothing left to show.
   useEffect(() => {
     setSelected(s => {
@@ -194,15 +224,16 @@ export function App() {
     if (!selected) return setPair(null)
     let stale = false
     const load = async () => {
+      const started = edits.current
       let next: FilePair
       try {
         next = selected.commit
           ? await api.commitPair(repo, selected.commit.hash, selected.file)
           : await api.worktreePair(repo, selected.file)
       } catch (e) {
-        next = { original: '', modified: '', note: errorText(e) }
+        next = { original: '', modified: '', note: errorText(e), editable: false }
       }
-      if (!stale) setPair(p => (p?.key === key && JSON.stringify(p.pair) === JSON.stringify(next) ? p : { key, pair: next }))
+      if (!stale && started === edits.current) setPair(p => (p?.key === key && JSON.stringify(p.pair) === JSON.stringify(next) ? p : { key, pair: next }))
     }
     void load()
     const timer = selected.commit ? undefined : setInterval(() => !document.hidden && void load(), 3000)
@@ -217,12 +248,12 @@ export function App() {
   // Tracked changes are ticked from the start, new files are not, as in WebStorm.
   const isChecked = (c: Change) => checks[c.path] ?? c.kind !== 'untracked'
   const picked = changes.filter(isChecked)
-  const tracked = changes.filter(c => c.kind !== 'untracked')
+  const tracked = changes.filter(c => c.kind !== 'untracked').sort((a, b) => Number(b.kind === 'conflict') - Number(a.kind === 'conflict'))
   const untracked = changes.filter(c => c.kind === 'untracked')
   const message = drafts[repo] ?? ''
   const setMessage = (path: string, text: string) => setDrafts(d => ({ ...d, [path]: text }))
   const isBusy = !!busy[repo]
-  const canCommit = !isBusy && !!message.trim() && (picked.length > 0 || amend)
+  const canCommit = !isBusy && (!status?.operation || status.operation === 'merge') && !picked.some(c => c.kind === 'conflict') && !!message.trim() && (picked.length > 0 || amend || status?.operation === 'merge')
 
   const doPush = (path: string) => act(path, 'Push…', () => api.push(path), t('pushed'))
   const doCommit = async (thenPush: boolean) => {
@@ -278,6 +309,73 @@ export function App() {
     setConfirm({
       title: t('removeRemoteTitle', name), body: t('removeRemoteBody'), files: [], action: t('removeShort'),
       run: () => void act(path, '…', () => api.removeRemote(path, name), t('remoteRemoved')),
+    })
+  }
+  const saveFile = async (path: string, name: string, before: string, text: string) => {
+    let ok = true
+    try { await api.saveFile(path, name, before, text) } catch (e) { ok = false; toast(`${name}: ${errorText(e)}`, true) }
+    edits.current++
+    void refresh(path)
+    return ok
+  }
+  const runOp = (op: Op, done = t('done')) => act(repo, '…', () => api.op(repo, op), done)
+  const openMenu = (e: MouseEvent, items: MenuItem[]) => {
+    e.preventDefault()
+    setMenu({ x: e.clientX, y: e.clientY, items })
+  }
+  const here = status?.branch ?? 'HEAD'
+  // Nothing new can start until a merge or rebase is finished.
+  const blocked = isBusy || !!status?.operation
+  const deleteBranch = async (name: string) => {
+    const path = repo
+    let unmerged = false
+    await act(path, '…', async () => {
+      try { await api.op(path, { op: 'deleteBranch', name, force: false }) } catch (e) {
+        if (e !== '@unmerged_branch') throw e
+        unmerged = true
+      }
+    })
+    if (!unmerged) return toast(`${name}: ${t('branchDeleted')}`)
+    setConfirm({
+      title: t('unmergedTitle', name), body: t('unmergedBody'), files: [], action: t('deleteBranch'),
+      run: () => void act(path, '…', () => api.op(path, { op: 'deleteBranch', name, force: true }), `${name}: ${t('branchDeleted')}`),
+    })
+  }
+  const branchMenu = (b: Branch, checkout: () => void): MenuItem[] => [
+    { label: t('checkout'), run: checkout, disabled: blocked || b.current },
+    'line',
+    { label: t('mergeInto', here), run: () => void runOp({ op: 'merge', branch: b.name }), disabled: blocked || b.current },
+    { label: t('rebaseOnto', here), run: () => void runOp({ op: 'rebase', branch: b.name }), disabled: blocked || b.current },
+    ...(b.remote ? [] : [
+      'line' as const,
+      { label: t('updateBranch'), run: () => void runOp({ op: 'updateBranch', name: b.name }, t('pulled')), disabled: isBusy || b.current },
+      { label: t('rename'), disabled: isBusy, run: () => setPrompt({ title: b.name, label: t('newName'), initial: b.name, action: t('save'), run: name => void runOp({ op: 'renameBranch', old: b.name, name }) }) },
+      { label: t('deleteBranch'), run: () => void deleteBranch(b.name), disabled: isBusy || b.current },
+    ]),
+  ]
+  const commitMenu = (c: LogEntry): MenuItem[] => [
+    { label: t('branchHere'), disabled: blocked, run: () => setPrompt({ title: c.subject, label: t('branchName'), initial: '', action: t('add'), run: name => void runOp({ op: 'createBranch', name, hash: c.hash }, t('onBranch', name)) }) },
+    { label: t('cherryPick', here), disabled: blocked || c.parents.length > 1, run: () => void runOp({ op: 'cherryPick', hash: c.hash }) },
+    { label: t('revertCommit'), disabled: blocked, run: () => void runOp({ op: 'revert', hash: c.hash }) },
+    'line',
+    { label: t('resetSoft'), disabled: blocked, run: () => void runOp({ op: 'reset', hash: c.hash, keep_changes: true }) },
+    { label: t('resetHard', here), disabled: blocked, run: () => {
+      const path = repo
+      setConfirm({ title: t('resetTitle', c.hash.slice(0, 8)), body: t('resetBody'), files: [], action: t('done'), run: () => void act(path, '…', () => api.op(path, { op: 'reset', hash: c.hash, keep_changes: false }), t('done')) })
+    } },
+  ]
+  const askForcePush = () => {
+    const path = repo
+    setConfirm({
+      title: t('forcePushTitle', status?.pushTarget ?? ''), body: t('forcePushBody', status?.behind ?? 0), files: [], action: 'Force push',
+      run: () => void act(path, 'Push…', () => api.op(path, { op: 'forcePush' }), t('pushed')),
+    })
+  }
+  const askAbort = (op: string) => {
+    const path = repo
+    setConfirm({
+      title: t('abortTitle', op), body: t('abortBody'), files: [], action: t('abortOp', op),
+      run: () => void act(path, '…', () => api.abort(path), `${op}: ${t('aborted')}`).then(ok => ok && setMessage(path, '')),
     })
   }
   const pickInitDir = async () => {
@@ -405,24 +503,48 @@ export function App() {
                 void act(repo, 'Checkout…', () => api.switchBranch(repo, name, mode), t('onBranch', name))
               }} />}
             </div>
-            {status?.operation && <span className="badge bad">{t('inProgress', status.operation)}</span>}
+            <div className="seg views" role="group" aria-label={t('view')}>
+              <button aria-pressed={view === 'commit'} onClick={() => setView('commit')}>{t('viewCommit')}</button>
+              <button aria-pressed={view === 'log'} onClick={() => setView('log')}>{t('viewLog')}</button>
+            </div>
+            {status?.operation && (
+              <>
+                <span className="badge bad">{t('inProgress', status.operation)}</span>
+                <button className="link" disabled={isBusy} onClick={() => askAbort(status.operation!)}>{t('abortOp', status.operation)}</button>
+                {status.operation !== 'merge' && (
+                  <button className="primary" disabled={isBusy || changes.some(c => c.kind === 'conflict')} onClick={() => void runOp({ op: 'continue' })}>{t('continueOp', status.operation)}</button>
+                )}
+              </>
+            )}
             <span className="grow muted ellipsis">{busy[repo]}</span>
             <button className="ghost" onClick={() => void api.openIn(repo, 'webstorm').catch(e => toast(errorText(e), true))}>WebStorm</button>
             <IconButton icon="settings" label={t('projectSettings')} onClick={() => setShowProject(true)} />
             <IconButton icon="folder" label={t('openFolder')} onClick={() => void api.openIn(repo, 'files').catch(e => toast(errorText(e), true))} />
             <button className="ghost" disabled={isBusy} onClick={() => void act(repo, 'Fetch…', () => api.fetch(repo), t('fetched'))}><Icon name="fetch" />Fetch</button>
-            {status && status.ahead > 0 && status.behind > 0 ? (
-              <button className="ghost" disabled={isBusy} title={t('diverged')} onClick={() => void act(repo, 'Pull…', () => api.pull(repo, true), t('pulled'))}><Icon name="down" />{t('pullRebase')} {status.behind}</button>
-            ) : (
-              <button className="ghost" disabled={isBusy || !status?.upstream} onClick={() => void act(repo, 'Pull…', () => api.pull(repo, false), t('pulled'))}><Icon name="down" />Pull {status?.behind || ''}</button>
-            )}
-            <button className={status?.unpushed ? 'primary' : 'ghost'} disabled={isBusy || !status?.unpushed || !status.pushTarget} title={status?.pushTarget ? t('pushTo', status.pushTarget) : t('noTarget')} onClick={() => void doPush(repo)}><Icon name="up" />Push {status?.unpushed || ''}</button>
+            <div className="line split">
+              {status && status.ahead > 0 && status.behind > 0 ? (
+                <button className="ghost" disabled={isBusy} title={t('diverged')} onClick={() => void act(repo, 'Pull…', () => api.pull(repo, true), t('pulled'))}><Icon name="down" />{t('pullRebase')} {status.behind}</button>
+              ) : (
+                <button className="ghost" disabled={isBusy || !status?.upstream} onClick={() => void act(repo, 'Pull…', () => api.pull(repo, false), t('pulled'))}><Icon name="down" />Pull {status?.behind || ''}</button>
+              )}
+              <IconButton icon="chevron" label={t('pullOther')} disabled={isBusy || !!status?.operation || !status?.pushTarget} onClick={() => setShowPull(true)} />
+            </div>
+            <div className="line split">
+              <button className={status?.unpushed ? 'primary' : 'ghost'} disabled={isBusy || !status?.unpushed || !status.pushTarget} title={status?.pushTarget ? t('pushTo', status.pushTarget) : t('noTarget')} onClick={() => void doPush(repo)}><Icon name="up" />Push {status?.unpushed || ''}</button>
+              <IconButton icon="chevron" label={t('forcePush')} disabled={isBusy || !status?.pushTarget} onClick={askForcePush} />
+            </div>
           </header>
-          <div className="cols">
+          {view === 'log' ? (
+            <LogView
+              key={repo} repo={repo} version={status} rev={rev} branchMenu={branchMenu} commitMenu={commitMenu} openMenu={openMenu} sideBySide={sideBySide} setSideBySide={setSideBySide} notify={toast}
+              onCheckout={(name, mode) => void act(repo, 'Checkout…', () => api.switchBranch(repo, name, mode), t('onBranch', name))}
+            />
+          ) : (<div className="cols">
             <section className="mid" style={{ width: midW }}>
               <div className="tabs" role="tablist">
                 <button role="tab" aria-selected={tab === 'changes'} onClick={() => setTab('changes')}>{t('changes')} <b>{changes.length || ''}</b></button>
                 <button role="tab" aria-selected={tab === 'commits'} onClick={() => setTab('commits')}>{t('unpushedTab')} <b>{status?.unpushed || ''}</b></button>
+                <button role="tab" aria-selected={tab === 'stash'} onClick={() => setTab('stash')}>{t('stash')} <b>{stashes.length || ''}</b></button>
               </div>
               {entries[repo]?.error && <p className="error">{entries[repo].error}</p>}
               {tab === 'changes' ? (
@@ -435,7 +557,7 @@ export function App() {
                   <div className="commit">
                     <div className="line">
                       <label className="check grow">
-                        <input type="checkbox" checked={amend} disabled={!status?.unpushed || !!status.operation} onChange={e => void toggleAmend(e.target.checked)} />
+                        <input type="checkbox" checked={amend} disabled={!status?.canAmend || !!status.operation} onChange={e => void toggleAmend(e.target.checked)} />
                         Amend
                       </label>
                       <button className="link" disabled={isBusy || !picked.length} onClick={() => askDiscard(picked)}>{t('revertSelected')}</button>
@@ -456,6 +578,13 @@ export function App() {
                     </div>
                   </div>
                 </>
+              ) : tab === 'stash' ? (
+                <StashList
+                  list={stashes} canStash={!!status?.hasCommits && changes.length > 0 && !status.operation} busy={isBusy}
+                  onStash={message => void runOp({ op: 'stash', message }, t('stashed'))}
+                  onPop={s => void runOp({ op: 'stashPop', hash: s.hash }, t('stashRestored'))}
+                  onDrop={s => { const path = repo; setConfirm({ title: t('dropStashTitle'), body: t('dropStashBody', s.subject), files: [], action: t('stashDrop'), run: () => void act(path, '…', () => api.op(path, { op: 'stashDrop', hash: s.hash }), t('stashDropped')) }) }}
+                />
               ) : (
                 <div className="scroll">
                   {commits.map(c => (
@@ -475,20 +604,21 @@ export function App() {
             </section>
             <Splitter width={midW} setWidth={setMidW} />
             <section className="diff">
-              {selected && pair ? (
+              {selected?.file.kind === 'conflict' && !selected.commit ? (
+                <ConflictPane
+                  key={`${repo}\n${selected.file.path}`} repo={repo} path={selected.file.path} operation={status?.operation ?? null} branch={status?.branch ?? null} busy={isBusy}
+                  onResolve={(side, text) => act(repo, '…', () => api.resolve(repo, selected.file.path, side, text), t('resolvedFile'))}
+                />
+              ) : selected && pair ? (
                 <>
-                  <div className="bar">
-                    <span className="ellipsis grow" title={selected.file.path}>{selected.file.path}</span>
-                    {selected.commit && <span className="muted">{selected.commit.hash.slice(0, 8)}</span>}
-                    <IconButton icon="split" label={t('twoColumns')} active={sideBySide} onClick={() => setSideBySide(v => !v)} />
-                  </div>
-                  {pair.pair.note
-                    ? <p className="empty">{errorText(pair.pair.note)}</p>
-                    : <Suspense fallback={null}><Diff pair={pair.pair} path={pair.key.split('\n').slice(2).join('\n')} key={pair.key} sideBySide={sideBySide} /></Suspense>}
+                  <DiffPane
+                    id={pair.key} pair={pair.pair} path={pair.key.split('\n').slice(2).join('\n')} hash={selected.commit?.hash} sideBySide={sideBySide} setSideBySide={setSideBySide}
+                    edit={selected.commit ? undefined : { touch: () => { edits.current++ }, save: (before, text) => saveFile(repo, selected.file.path, before, text) }}
+                  />
                 </>
               ) : <p className="empty">{t('pickFile')}</p>}
             </section>
-          </div>
+          </div>)}
         </main>
       )}
 
@@ -498,8 +628,16 @@ export function App() {
           onIdentity={saveIdentity} onRemote={saveRemote} onRemoveRemote={askRemoveRemote} onClose={() => setShowProject(false)}
         />
       )}
+      {showPull && repo && status?.branch && (
+        <PullDialog repo={repo} into={status.branch} onClose={() => setShowPull(false)} onPull={(remote, branch, mode) => {
+          setShowPull(false)
+          void act(repo, 'Pull…', () => api.pullFrom(repo, remote, branch, mode), t('pulledFrom', `${remote}/${branch}`))
+        }} />
+      )}
       {initDir && <InitDialog dir={initDir} onCreate={createRepo} onClose={() => setInitDir('')} />}
       {showSettings && <Settings config={config} onClose={() => setShowSettings(false)} onSave={c => { setShowSettings(false); setConfig(c); void scan(c) }} />}
+      {menu && <ContextMenu at={menu} onClose={() => setMenu(null)} />}
+      {prompt && <Prompt {...prompt} cancel={t('cancel')} onClose={() => setPrompt(null)} onSubmit={v => { setPrompt(null); prompt.run(v) }} />}
       {confirm && (
         <Modal title={confirm.title} onClose={() => setConfirm(null)} footer={
           <><button onClick={() => setConfirm(null)}>{t('cancel')}</button><button className="danger" onClick={() => { setConfirm(null); confirm.run() }}>{confirm.action}</button></>

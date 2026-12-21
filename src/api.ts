@@ -10,19 +10,48 @@ export type Status = {
   unpushed: number
   otherUnpushed: string[]
   pushTarget: string | null
+  canAmend: boolean
   hasCommits: boolean
   operation: string | null
   changes: Change[]
 }
 export type Commit = { hash: string; author: string; time: number; subject: string; body: string }
-export type FilePair = { original: string; modified: string; note: string | null }
-export type Branch = { name: string; remote: boolean; current: boolean }
+export type FilePair = { original: string; modified: string; note: string | null; editable: boolean }
+export type Branch = { name: string; remote: boolean; current: boolean; ahead: number; behind: number }
 export type Remote = { name: string; url: string }
 export type Identity = { name: string | null; email: string | null; own: boolean; sshKey: string | null; customSsh: boolean }
 export type Profile = { name: string; email: string; sshKey: string }
 export type InitCheck = { isRepo: boolean; parent: string | null; hasGitignore: boolean }
 
+export type LogEntry = { hash: string; parents: string[]; author: string; email: string; time: number; refs: string[]; subject: string; body: string }
+export type LogQuery = { rev: string | null; text: string; author: string; skip: number; limit: number }
+export type Op =
+  | { op: 'merge' | 'rebase'; branch: string }
+  | { op: 'cherryPick' | 'revert'; hash: string }
+  | { op: 'reset'; hash: string; keep_changes: boolean }
+  | { op: 'createBranch'; name: string; hash: string }
+  | { op: 'renameBranch'; old: string; name: string }
+  | { op: 'deleteBranch'; name: string; force: boolean }
+  | { op: 'updateBranch'; name: string }
+  | { op: 'continue' | 'forcePush' }
+  | { op: 'stash'; message: string }
+  | { op: 'stashPop' | 'stashDrop'; hash: string }
+export type Stash = { hash: string; time: number; subject: string }
+export type Conflict = { ours: string | null; theirs: string | null; merged: string; text: boolean }
+export type PullMode = 'merge' | 'rebase' | 'ff'
+
 export const api = {
+  pullFrom: (repo: string, remote: string, branch: string, mode: PullMode) => invoke<void>('pull_from', { repo, remote, branch, mode }),
+  log: (repo: string, query: LogQuery) => invoke<LogEntry[]>('log_page', { repo, query }),
+  containing: (repo: string, hash: string) => invoke<string[]>('containing', { repo, hash }),
+  op: (repo: string, op: Op) => invoke<void>('run_op', { repo, op }),
+  stashes: (repo: string) => invoke<Stash[]>('stashes', { repo }),
+  conflict: (repo: string, path: string) => invoke<Conflict>('conflict', { repo, path }),
+  resolve: (repo: string, path: string, side: 'ours' | 'theirs' | 'text', text?: string) =>
+    invoke<void>('resolve', { repo, path, side, text: text ?? null }),
+  saveFile: (repo: string, path: string, before: string, text: string) => invoke<void>('save_file', { repo, path, before, text }),
+  abort: (repo: string) => invoke<void>('abort', { repo }),
+  mergeMessage: (repo: string) => invoke<string>('merge_message', { repo }),
   remotes: (repo: string) => invoke<Remote[]>('remotes', { repo }),
   saveRemote: (repo: string, old: string | null, name: string, url: string) => invoke<void>('save_remote', { repo, old, name, url }),
   removeRemote: (repo: string, name: string) => invoke<void>('remove_remote', { repo, name }),

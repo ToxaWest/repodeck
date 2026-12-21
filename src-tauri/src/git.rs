@@ -4,16 +4,15 @@ use std::{collections::HashSet, fs, path::Path, time::Duration};
 
 pub type Res<T> = Result<T, String>;
 
-const LOCAL: Duration = Duration::from_secs(60);
+pub const LOCAL: Duration = Duration::from_secs(60);
 /// Commit, push and checkout may run hooks with linters or tests.
-const HOOKS: Duration = Duration::from_secs(600);
+pub const HOOKS: Duration = Duration::from_secs(600);
 const NETWORK: Duration = Duration::from_secs(120);
 const MAX_DIFF: u64 = 2 * 1024 * 1024;
 
 fn raw(repo: &Path, args: &[&str], stdin: Option<Vec<u8>>, timeout: Duration) -> Res<Output> {
     let mut c = command("git");
-    c.arg("--literal-pathspecs")
-        .arg("-C")
+    c.arg("-C")
         .arg(repo)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -34,14 +33,20 @@ fn checked(o: Output) -> Res<Vec<u8>> {
 pub fn git(repo: &Path, args: &[&str]) -> Res<String> {
     git_t(repo, args, LOCAL)
 }
-fn git_t(repo: &Path, args: &[&str], t: Duration) -> Res<String> {
+pub fn git_t(repo: &Path, args: &[&str], t: Duration) -> Res<String> {
     checked(raw(repo, args, None, t)?).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 /// Runs git with the paths on stdin, so neither odd names nor long lists are a problem.
-fn git_paths(repo: &Path, args: &[&str], paths: &[&str], t: Duration) -> Res<()> {
+pub fn git_paths(repo: &Path, args: &[&str], paths: &[&str], t: Duration) -> Res<()> {
     let mut a = args.to_vec();
     a.extend(["--pathspec-from-file=-", "--pathspec-file-nul"]);
-    checked(raw(repo, &a, Some(paths.join("\0").into_bytes()), t)?).map(|_| ())
+    // Not the global --literal-pathspecs: hooks would inherit it, and stash does not work with it.
+    let list = paths.iter().map(|p| literal(p)).collect::<Vec<_>>().join("\0");
+    checked(raw(repo, &a, Some(list.into_bytes()), t)?).map(|_| ())
+}
+/// A path with characters such as * or [ that must not be read as a pattern.
+pub fn literal(path: &str) -> String {
+    format!(":(top,literal){path}")
 }
 pub fn ok(repo: &Path, args: &[&str]) -> bool {
     raw(repo, args, None, LOCAL).is_ok_and(|o| o.ok)
@@ -73,11 +78,14 @@ pub struct Status {
     pub upstream: Option<String>,
     pub ahead: u32,
     pub behind: u32,
-    /// Commits on the current branch that a push would send.
+    /// Commits made on the current branch that a push would send. What came with a merged branch
+    /// counts as one merge commit; `ahead` has the full number.
     pub unpushed: u32,
     /// Local branches other than the current one with commits that no remote has.
     pub other_unpushed: Vec<String>,
     pub push_target: Option<String>,
+    /// The last commit exists only here, so rewriting it harms nobody.
+    pub can_amend: bool,
     pub has_commits: bool,
     pub operation: Option<String>,
     pub changes: Vec<Change>,
@@ -137,9 +145,10 @@ pub fn status(repo: &Path) -> Res<Status> {
         s.upstream = None;
     }
     if s.has_commits {
-        let mut args = vec!["rev-list", "--count"];
+        let mut args = vec!["rev-list", "--count", "--first-parent"];
         args.extend(unpushed_range(upstream_exists));
         s.unpushed = git(repo, &args)?.trim().parse().unwrap_or(0);
+        s.can_amend = git(repo, &["rev-list", "-n1", "HEAD", "--not", "--remotes"]).is_ok_and(|r| !r.trim().is_empty());
         if let Ok(refs) = git(repo, &["for-each-ref", "--format=%(refname:short)", "refs/heads"]) {
             for b in refs.lines().filter(|b| s.branch.as_deref() != Some(*b)) {
                 let full = format!("refs/heads/{b}");
@@ -169,7 +178,7 @@ fn git_path_exists(repo: &Path, name: &str) -> bool {
     git(repo, &["rev-parse", "--git-path", name]).is_ok_and(|p| repo.join(p.trim_end()).exists())
 }
 
-fn operation(repo: &Path) -> Option<String> {
+pub fn operation(repo: &Path) -> Option<String> {
     [
         ("MERGE_HEAD", "merge"),
         ("rebase-merge", "rebase"),
@@ -195,7 +204,7 @@ pub fn unpushed(repo: &Path) -> Res<Vec<Commit>> {
     if !ok(repo, &["rev-parse", "--verify", "-q", "HEAD"]) {
         return Ok(vec![]);
     }
-    let mut args = vec!["log", "-z", "-n500", "--format=%H%x1f%an%x1f%at%x1f%s%x1f%b"];
+    let mut args = vec!["log", "-z", "-n500", "--first-parent", "--format=%H%x1f%an%x1f%at%x1f%s%x1f%b"];
     args.extend(unpushed_range(ok(repo, &["rev-parse", "--verify", "-q", "@{upstream}"])));
     Ok(git(repo, &args)?
         .split('\0')
@@ -219,7 +228,7 @@ pub struct CommitFile {
     pub kind: Kind,
 }
 
-fn valid_hash(h: &str) -> Res<()> {
+pub fn valid_hash(h: &str) -> Res<()> {
     let good = h.len() >= 40 && h.bytes().all(|b| b.is_ascii_hexdigit());
     good.then_some(()).ok_or_else(|| "@hash".into())
 }
@@ -253,9 +262,11 @@ pub struct FilePair {
     pub modified: String,
     /// Why there is no text to show, if there is none.
     pub note: Option<String>,
+    /// The right side can be edited and saved without damaging the file.
+    pub editable: bool,
 }
 
-fn blob(repo: &Path, rev: &str, path: &str) -> Res<Vec<u8>> {
+pub fn blob(repo: &Path, rev: &str, path: &str) -> Res<Vec<u8>> {
     let spec = format!("{rev}:{path}");
     let kind = raw(repo, &["cat-file", "-t", &spec], None, LOCAL)?;
     if !kind.ok {
@@ -296,12 +307,23 @@ fn pair(a: Res<Vec<u8>>, b: Res<Vec<u8>>) -> FilePair {
             original: String::from_utf8_lossy(&a).into_owned(),
             modified: String::from_utf8_lossy(&b).into_owned(),
             note: None,
+            editable: false,
         },
     }
 }
 
 pub fn worktree_pair(repo: &Path, path: &str, orig: Option<&str>) -> Res<FilePair> {
-    Ok(pair(blob(repo, "HEAD", orig.unwrap_or(path)), worktree_file(repo, path)))
+    let file = worktree_file(repo, path);
+    let regular = fs::symlink_metadata(repo.join(path)).is_ok_and(|m| m.is_file());
+    let clean = file.as_ref().is_ok_and(|b| {
+        // The editor would unify mixed line ends and drop a byte order mark.
+        let (lf, crlf) = (b.iter().filter(|c| **c == b'\n').count(), b.windows(2).filter(|w| w == b"\r\n").count());
+        let lone_cr = b.iter().filter(|c| **c == b'\r').count() != crlf;
+        std::str::from_utf8(b).is_ok_and(|s| !s.starts_with('\u{feff}')) && !lone_cr && (crlf == 0 || crlf == lf)
+    });
+    let mut p = pair(blob(repo, "HEAD", orig.unwrap_or(path)), file);
+    p.editable = p.note.is_none() && regular && clean;
+    Ok(p)
 }
 
 pub fn commit_pair(repo: &Path, hash: &str, path: &str, orig: Option<&str>) -> Res<FilePair> {
@@ -324,16 +346,17 @@ pub fn commit(repo: &Path, paths: &[String], message: &str, amend: bool) -> Res<
     if message.trim().is_empty() {
         return Err("@no_message".into());
     }
-    if paths.is_empty() && !amend {
+    let st = status(repo)?;
+    // A merge resolved entirely to our side has no changes and still has to be committed.
+    if paths.is_empty() && !amend && st.operation.as_deref() != Some("merge") {
         return Err("@no_files".into());
     }
-    let st = status(repo)?;
     let wanted: HashSet<&str> = paths.iter().map(String::as_str).collect();
     let picked: Vec<&Change> = st.changes.iter().filter(|c| wanted.contains(c.path.as_str())).collect();
     if picked.len() != wanted.len() {
         return Err("@stale".into());
     }
-    if amend && st.unpushed == 0 {
+    if amend && !st.can_amend {
         return Err("@amend_pushed".into());
     }
     if let Some(c) = picked.iter().find(|c| c.kind == Kind::Conflict && has_markers(repo, &c.path)) {
@@ -348,11 +371,16 @@ pub fn commit(repo: &Path, paths: &[String], message: &str, amend: bool) -> Res<
         args.push("--amend");
     }
     // Git refuses partial commits while a merge is being concluded.
-    if matches!(st.operation.as_deref(), Some("merge" | "cherry-pick" | "revert" | "rebase")) {
+    if matches!(st.operation.as_deref(), Some("cherry-pick" | "revert" | "rebase")) {
+        // `--continue` keeps the original author and message.
+        return Err("@use_continue".into());
+    }
+    if st.operation.is_some() {
         if amend {
             return Err("@amend_operation".into());
         }
-        if picked.len() != st.changes.len() {
+        // New files that have nothing to do with the merge may stay out of it.
+        if st.changes.iter().any(|c| c.kind != Kind::Untracked && !wanted.contains(c.path.as_str())) {
             return Err("@all_files".into());
         }
         let present: Vec<&str> = picked.iter().map(|c| c.path.as_str()).filter(|p| in_index_or_disk(repo, p)).collect();
@@ -383,7 +411,7 @@ pub fn commit(repo: &Path, paths: &[String], message: &str, amend: bool) -> Res<
 
 fn in_index_or_disk(repo: &Path, path: &str) -> bool {
     fs::symlink_metadata(repo.join(path)).is_ok()
-        || git(repo, &["ls-files", "--", path]).is_ok_and(|o| !o.is_empty())
+        || git(repo, &["ls-files", "--", &literal(path)]).is_ok_and(|o| !o.is_empty())
 }
 
 fn unstage(repo: &Path, paths: &[&str], has_commits: bool) -> Res<()> {
@@ -440,7 +468,7 @@ fn to_trash(paths: &[std::path::PathBuf]) -> Res<()> {
 
 /// Picks the remote to push to and says whether the upstream has to be set. The remote branch
 /// always has the local name: a branch made from origin/main must not land in main.
-fn push_plan(repo: &Path, branch: &str) -> Res<(String, bool)> {
+pub fn push_plan(repo: &Path, branch: &str) -> Res<(String, bool)> {
     let conf = |k: &str| git(repo, &["config", "--get", &format!("branch.{branch}.{k}")]).ok().map(|s| s.trim().to_owned());
     let remotes = git(repo, &["remote"])?;
     let remotes: Vec<&str> = remotes.lines().collect();
@@ -476,12 +504,46 @@ pub fn pull(repo: &Path, rebase: bool) -> Res<()> {
         return Err("@operation".into());
     }
     let mode = if rebase { "--rebase" } else { "--ff-only" };
-    let result = git_t(repo, &["pull", mode], HOOKS).map(|_| ());
-    if result.is_err() && rebase && operation(repo).as_deref() == Some("rebase") {
-        git(repo, &["rebase", "--abort"])?;
-        return Err("@rebase_conflict".into());
+    crate::ops::finish_pull(repo, git_t(repo, &["pull", mode], HOOKS))
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum PullMode {
+    Merge,
+    Rebase,
+    Ff,
+}
+
+/// Brings any remote branch into the current one, like `git pull origin master`. A merge with
+/// conflicts is left in progress so that they can be resolved.
+pub fn pull_from(repo: &Path, remote: &str, branch: &str, mode: PullMode) -> Res<()> {
+    if operation(repo).is_some() {
+        return Err("@operation".into());
     }
-    result
+    if branch.starts_with('-') || !ok(repo, &["check-ref-format", "--branch", branch]) {
+        return Err("@branch_name".into());
+    }
+    if !git(repo, &["remote"])?.lines().any(|r| r == remote) {
+        return Err("@no_remote".into());
+    }
+    let args = [&["pull"], crate::ops::pull_flags(mode), &[remote, branch]].concat();
+    crate::ops::finish_pull(repo, git_t(repo, &args, HOOKS))
+}
+
+/// Cancels a merge, rebase, cherry-pick or revert and returns to the state before it.
+pub fn abort(repo: &Path) -> Res<()> {
+    match operation(repo) {
+        Some(op) => git(repo, &[op.as_str(), "--abort"]).map(|_| ()),
+        None => Ok(()),
+    }
+}
+
+/// The message Git prepared for the merge commit, without its comments.
+pub fn merge_message(repo: &Path) -> Res<String> {
+    let p = git(repo, &["rev-parse", "--git-path", "MERGE_MSG"])?;
+    let text = fs::read_to_string(repo.join(p.trim_end())).unwrap_or_default();
+    Ok(text.lines().filter(|l| !l.starts_with('#')).collect::<Vec<_>>().join("\n").trim().into())
 }
 
 #[derive(Serialize, Debug)]
@@ -489,20 +551,31 @@ pub struct Branch {
     pub name: String,
     pub remote: bool,
     pub current: bool,
+    pub ahead: u32,
+    pub behind: u32,
 }
 
 pub fn branches(repo: &Path) -> Res<Vec<Branch>> {
-    let f = "--format=%(refname)%1f%(HEAD)%1f%(symref)";
+    let f = "--format=%(refname)%1f%(HEAD)%1f%(symref)%1f%(upstream:track,nobracket)";
     Ok(git(repo, &["for-each-ref", "--sort=-committerdate", f, "refs/heads", "refs/remotes"])?
         .lines()
         .filter_map(|l| {
             let p: Vec<&str> = l.split('\x1f').collect();
-            if p.len() < 3 || !p[2].is_empty() {
+            if p.len() < 4 || !p[2].is_empty() {
                 return None; // origin/HEAD
             }
             let remote = p[0].starts_with("refs/remotes/");
             let name = p[0].trim_start_matches("refs/heads/").trim_start_matches("refs/remotes/");
-            Some(Branch { name: name.into(), remote, current: p[1] == "*" })
+            let count = |word: &str| {
+                p[3].split(", ").find_map(|x| x.strip_prefix(word)?.trim().parse().ok()).unwrap_or(0)
+            };
+            Some(Branch {
+                name: name.into(),
+                remote,
+                current: p[1] == "*",
+                ahead: count("ahead"),
+                behind: count("behind"),
+            })
         })
         .collect())
 }
