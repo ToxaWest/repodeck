@@ -17,6 +17,7 @@ const paths = {
   history: 'M8 4.5V8l2.5 1.5M3 8a5 5 0 1 0 1.5-3.5M3 2.5V5h2.5',
   chevron: 'M4 6.5l4 4 4-4',
   user: 'M8 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM3 13.5c0-2.5 2-4 5-4s5 1.5 5 4',
+  panel: 'M2.5 3h11v10h-11zM6 3v10',
   split: 'M2.5 3h11v10h-11zM8 3v10',
 }
 export const Icon = ({ name }: { name: keyof typeof paths }) => (

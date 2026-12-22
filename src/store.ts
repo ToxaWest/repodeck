@@ -41,3 +41,10 @@ export async function pool<T>(items: T[], size: number, fn: (item: T) => Promise
     }),
   )
 }
+
+/** Two letters for a project: `west-play` gives WP, `shop` gives SH. */
+export function initials(name: string) {
+  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  const letters = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? name).slice(0, 2)
+  return letters.toUpperCase()
+}

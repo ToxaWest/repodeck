@@ -12,7 +12,7 @@ import { PullDialog } from './PullDialog'
 import { Settings } from './Settings'
 import { StashList } from './StashList'
 import { count, errorText, locale, setLang, t } from './i18n'
-import { baseName, dirName, emptyConfig, pool, useStored, type Config } from './store'
+import { baseName, dirName, emptyConfig, initials, pool, useStored, type Config } from './store'
 import { ContextMenu, FileRow, Icon, IconButton, Modal, Prompt, Splitter, type MenuAt, type MenuItem } from './ui'
 
 type Entry = { status?: Status; error?: string }
@@ -23,6 +23,8 @@ type Confirm = { title: string; body: string; files: string[]; action: string; r
 const needsAttention = (e?: Entry) =>
   !!e?.error || (!!e?.status && (e.status.changes.length > 0 || e.status.unpushed > 0 || e.status.otherUnpushed.length > 0))
 
+const MOD = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'
+
 export function App() {
   const [config, setConfig] = useStored<Config>('config', emptyConfig)
   setLang(config.lang)
@@ -32,6 +34,7 @@ export function App() {
   const [sideBySide, setSideBySide] = useStored('sideBySide', true)
   const [view, setView] = useStored<'commit' | 'log'>('view', 'commit')
   const [leftW, setLeftW] = useStored('leftW', 290)
+  const [collapsed, setCollapsed] = useStored('projectsCollapsed', false)
   const [midW, setMidW] = useStored('midW', 370)
 
   const [entries, setEntries] = useState<Record<string, Entry>>({})
@@ -196,6 +199,21 @@ export function App() {
     setIdentity(null)
     if (repo) void loadIdentity(repo)
   }, [repo, loadIdentity])
+
+  const togglePanel = useCallback(() => {
+    // A search that cannot be seen must not hide projects.
+    setQuery('')
+    setCollapsed(v => !v)
+  }, [setCollapsed])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.code !== 'Digit1' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.repeat || document.querySelector('dialog[open]')) return
+      e.preventDefault()
+      togglePanel()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [togglePanel])
 
   // Git has already written a message for the merge commit.
   const merging = status?.operation === 'merge'
@@ -477,8 +495,21 @@ export function App() {
 
   return (
     <div className="app">
-      <aside style={{ width: leftW }}>
+      {collapsed ? (
+        <aside className="rail">
+          <div className="bar"><IconButton icon="panel" label={t('showProjects', MOD)} onClick={togglePanel} /></div>
+          <div className="scroll">
+            {visible.map(p => (
+              <button key={p} className={`mini${p === repo ? ' active' : ''}`} aria-current={p === repo} aria-label={baseName(p)} title={`${baseName(p)}\n${tilde(dirName(p))}`} onClick={() => setRepo(p)}>
+                {initials(baseName(p))}
+                {(entries[p]?.error || needsAttention(entries[p])) && <i className={entries[p]?.error ? 'bad' : ''} />}
+              </button>
+            ))}
+          </div>
+        </aside>
+      ) : <><aside style={{ width: leftW }}>
         <div className="bar">
+          <IconButton icon="panel" label={t('hideProjects', MOD)} onClick={togglePanel} />
           <strong className="grow">{t('projects')}</strong>
           <IconButton icon="plus" label={t('createRepo')} onClick={() => void pickInitDir()} />
           <IconButton icon="fetch" label={t('fetchAll')} spin={fetchingAll} disabled={fetchingAll} onClick={() => void fetchAll()} />
@@ -518,7 +549,7 @@ export function App() {
           {scanning && <p className="empty">{t('scanning')}</p>}
         </div>
       </aside>
-      <Splitter width={leftW} setWidth={setLeftW} />
+      <Splitter width={leftW} setWidth={setLeftW} /></>}
 
       {!repo ? <main className="empty-main"><p className="muted">{t('pickProject')}</p></main> : (
         <main>
@@ -532,7 +563,7 @@ export function App() {
               }} />}
             </div>
             <div className="seg views" role="group" aria-label={t('view')}>
-              <button aria-pressed={view === 'commit'} onClick={() => setView('commit')}>{t('viewCommit')}</button>
+              <button aria-pressed={view === 'commit'} onClick={() => setView('commit')}>{t('viewCommit')} <b>{changes.length || ''}</b></button>
               <button aria-pressed={view === 'log'} onClick={() => setView('log')}>{t('viewLog')}</button>
             </div>
             {status?.operation && (
@@ -566,6 +597,7 @@ export function App() {
             <LogView
               key={repo} repo={repo} version={status} rev={rev} branchMenu={branchMenu} commitMenu={commitMenu} openMenu={openMenu} fileMenu={fileMenu} focus={focus}
               onHistory={(path, rev) => setFileAt({ path, rev, tab: 'history' })} sideBySide={sideBySide} setSideBySide={setSideBySide} notify={toast}
+              uncommitted={changes.length} onUncommitted={() => { setView('commit'); setTab('changes') }}
               onCheckout={(name, mode) => void act(repo, 'Checkout…', () => api.switchBranch(repo, name, mode), t('onBranch', name))}
             />
           ) : (<div className="cols">

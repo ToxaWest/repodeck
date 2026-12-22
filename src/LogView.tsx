@@ -44,7 +44,7 @@ function Refs({ refs }: { refs: string[] }) {
   )
 }
 
-export function LogView({ repo, version, rev: changed, sideBySide, setSideBySide, notify, onCheckout, branchMenu, commitMenu, fileMenu, openMenu, onHistory, focus }: {
+export function LogView({ repo, version, rev: changed, sideBySide, setSideBySide, notify, onCheckout, branchMenu, commitMenu, fileMenu, openMenu, onHistory, focus, uncommitted, onUncommitted }: {
   repo: string
   /** Changes when the project changes, so the log is read again. */
   version: unknown
@@ -55,6 +55,9 @@ export function LogView({ repo, version, rev: changed, sideBySide, setSideBySide
   onCheckout: (name: string, mode: 'local' | 'track') => void
   branchMenu: (b: Branch, checkout: () => void) => MenuItem[]
   commitMenu: (c: LogEntry) => MenuItem[]
+  /** How many files are changed and not in any commit. */
+  uncommitted: number
+  onUncommitted: () => void
   fileMenu: (f: Change, rev: string) => MenuItem[]
   onHistory: (path: string, rev: string) => void
   /** A commit to find and show; a new object each time. */
@@ -224,6 +227,7 @@ export function LogView({ repo, version, rev: changed, sideBySide, setSideBySide
             <datalist id="log-authors">{authors.map(a => <option key={a} value={a} />)}</datalist>
             <IconButton icon="refresh" label={t('refreshLog')} spin={loading} onClick={() => setReload(n => n + 1)} />
           </div>
+          {uncommitted > 0 && <button className="uncommitted" onClick={onUncommitted}>{t('uncommittedRow', count('file', uncommitted))}</button>}
           <div className="log-scroll" ref={box} tabIndex={0} role="listbox" aria-label={t('viewLog')} onKeyDown={move} onScroll={e => setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}>
             <div style={{ height: entries.length * ROW }} />
             {entries.slice(first, last).map((c, n) => {
