@@ -10,7 +10,31 @@ permissions:
   contents: read
 
 jobs:
+  # A release of a commit that main has already built takes the files of that build.
+  find:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - id: find
+        run: |
+          run=$(gh run list --workflow build.yml --branch main --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$run" ]; then
+            files=$(gh api "repos/$GH_REPO/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.expired | not)] | length')
+            [ "$files" = 2 ] || run=
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
   build:
+    needs: find
+    # Also runs when "find" was skipped, failed or found nothing.
+    if: ${{ !cancelled() && !needs.find.outputs.run }}
     strategy:
       fail-fast: false
       matrix:
@@ -47,14 +71,19 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [find, build]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && (needs.find.outputs.run || needs.build.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: files, merge-multiple: true }
+        with:
+          path: files
+          merge-multiple: true
+          run-id: ${{ needs.find.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       # The release may already exist if the tag was made on the Releases page. Otherwise make a
       # draft, which becomes public only when someone publishes it.
       - run: |
