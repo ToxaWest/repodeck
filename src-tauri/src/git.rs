@@ -269,6 +269,8 @@ pub struct FilePair {
     pub note: Option<String>,
     /// The right side can be edited and saved without damaging the file.
     pub editable: bool,
+    /// When a working file with no text to show was last written, to notice a new version of it.
+    pub stamp: u64,
 }
 
 pub fn blob(repo: &Path, rev: &str, path: &str) -> Res<Vec<u8>> {
@@ -313,6 +315,7 @@ pub fn pair(a: Res<Vec<u8>>, b: Res<Vec<u8>>) -> FilePair {
             modified: String::from_utf8_lossy(&b).into_owned(),
             note: None,
             editable: false,
+            stamp: 0,
         },
     }
 }
@@ -328,6 +331,10 @@ pub fn worktree_pair(repo: &Path, path: &str, orig: Option<&str>) -> Res<FilePai
     });
     let mut p = pair(blob(repo, "HEAD", orig.unwrap_or(path)), file);
     p.editable = p.note.is_none() && regular && clean;
+    if p.note.is_some() {
+        let time = fs::metadata(repo.join(path)).and_then(|m| m.modified()).ok();
+        p.stamp = time.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+    }
     Ok(p)
 }
 

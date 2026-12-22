@@ -84,7 +84,9 @@ export function FileDialog({ repo, file, sideBySide, setSideBySide, onRestore, o
           </div>
           <div className="diff">
             {v && pair && (
-              <DiffPane id={pair.key} pair={pair.pair} path={withCurrent ? `${v.hash.slice(0, 8)} → ${t('currentFile')}` : v.path} name={v.path} hash={v.hash} sideBySide={sideBySide} setSideBySide={setSideBySide} />
+              <DiffPane id={pair.key} pair={pair.pair} path={withCurrent ? `${v.hash.slice(0, 8)} → ${t('currentFile')}` : v.path} name={v.path} hash={v.hash}
+                image={withCurrent ? { repo, before: { rev: v.hash, path: v.path }, after: { rev: null, path: file.current ?? file.path } } : { repo, before: { rev: `${v.hash}^`, path: v.orig ?? v.path }, after: { rev: v.hash, path: v.path } }}
+                sideBySide={sideBySide} setSideBySide={setSideBySide} />
             )}
           </div>
         </div>

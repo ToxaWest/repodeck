@@ -273,6 +273,7 @@ export function LogView({ repo, version, rev: changed, sideBySide, setSideBySide
       {file && pair && (
         <section className="log-diff diff">
           <DiffPane id={pair.key} pair={pair.pair} path={pair.key.split('\n').slice(1).join('\n')} hash={hash} sideBySide={sideBySide} setSideBySide={setSideBySide}
+            image={{ repo, before: { rev: `${hash}^`, path: file.orig ?? file.path }, after: { rev: hash, path: file.path } }}
             loadBlame={file.kind === 'added' ? undefined : () => api.blame(repo, file.orig ?? file.path, hash, true)} onHistory={() => onHistory(file.path, hash)} onClose={() => setFile(null)} />
         </section>
       )}

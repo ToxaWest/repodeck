@@ -675,6 +675,7 @@ export function App() {
                 <>
                   <DiffPane
                     id={pair.key} pair={pair.pair} path={pair.key.split('\n').slice(2).join('\n')} hash={selected.commit?.hash} sideBySide={sideBySide} setSideBySide={setSideBySide}
+                    image={{ repo, before: { rev: selected.commit ? `${selected.commit.hash}^` : 'HEAD', path: selected.file.orig ?? selected.file.path }, after: { rev: selected.commit?.hash ?? null, path: selected.file.path } }}
                     loadBlame={selected.file.kind === 'added' || selected.file.kind === 'untracked' ? undefined
                       : () => api.blame(repo, selected.file.orig ?? selected.file.path, selected.commit?.hash ?? 'HEAD', !!selected.commit)}
                     onHistory={selected.file.kind === 'untracked' ? undefined : () => showHistory(selected.file, selected.commit?.hash ?? null)}

@@ -80,7 +80,10 @@ header { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 
 .file .icon-btn { opacity: 0; padding: 3px; }
 .file:hover .icon-btn, .file .icon-btn:focus-visible { opacity: 1; }
 .row-main { flex: 1; min-width: 0; display: flex; gap: 7px; border: 0; padding: 3px 0; text-align: left; background: none !important; }
-.fname { flex: none; max-width: 75%; overflow: hidden; text-overflow: ellipsis; }
+.fname { flex: 0 1 auto; min-width: 0; display: flex; white-space: pre; }
+.fname > span:first-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fname > span:last-child { flex: none; }
+.dir-name { flex: 0 1000 auto; }
 .k-modified, .k-renamed { color: var(--blue); }
 .k-added { color: var(--green); }
 .k-deleted { color: var(--muted); text-decoration: line-through; }
@@ -196,3 +199,10 @@ dialog.wide .modal-body { flex: 1; max-height: none; min-height: 0; gap: 8px; }
 .mini i.bad { background: var(--red); }
 .uncommitted { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; border-bottom: 1px solid var(--panel); border-radius: 0; padding: 5px 10px; text-align: left; flex: none; }
 .uncommitted::before { content: ''; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--blue); flex: none; }
+.images { flex: 1; min-height: 0; display: flex; gap: 1px; }
+.images figure { flex: 1; min-width: 0; margin: 0; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.images figcaption { text-align: center; min-height: 20px; }
+.images figure > div { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.images img { max-width: 100%; max-height: 100%; cursor: zoom-in; background: repeating-conic-gradient(#3a3d44 0 25%, #2b2d30 0 50%) 0 0 / 16px 16px; }
+.images .full { overflow: auto; display: block; }
+.images .full img { max-width: none; max-height: none; cursor: zoom-out; }

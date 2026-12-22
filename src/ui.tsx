@@ -44,6 +44,9 @@ export function Modal({ title, onClose, children, footer, wide }: { wide?: boole
   )
 }
 
+/** The end of a long name stays visible: there the files of a series differ. */
+const TAIL = 14
+
 export function FileRow({ file, active, onSelect, check, onDiscard, hideDir, onMenu }: {
   file: Change
   active: boolean
@@ -58,8 +61,8 @@ export function FileRow({ file, active, onSelect, check, onDiscard, hideDir, onM
     <div className={`row file${active ? ' active' : ''}`} onContextMenu={onMenu}>
       {check && <input type="checkbox" aria-label={t('includeFile', file.path)} checked={check.on} onChange={e => check.set(e.target.checked)} />}
       <button className="row-main" onClick={onSelect} title={file.orig ? `${file.orig} → ${file.path}` : file.path}>
-        <span className={`fname k-${file.kind}`}>{name}</span>
-        {!hideDir && <span className="muted ellipsis">{dirName(file.path)}</span>}
+        <span className={`fname k-${file.kind}`}>{name.length > 24 ? <><span>{name.slice(0, -TAIL)}</span><span>{name.slice(-TAIL)}</span></> : name}</span>
+        {!hideDir && <span className="muted ellipsis dir-name">{dirName(file.path)}</span>}
       </button>
       {onDiscard && file.kind !== 'conflict' && <IconButton icon="undo" label={t('revertFile', name)} onClick={onDiscard} />}
     </div>

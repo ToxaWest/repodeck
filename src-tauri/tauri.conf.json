@@ -12,7 +12,7 @@
   "app": {
     "windows": [{ "title": "RepoDeck", "width": 1400, "height": 860, "minWidth": 900, "minHeight": 560, "theme": "Dark", "backgroundColor": "#1e1f22" }],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost"
     }
   },
   "bundle": {

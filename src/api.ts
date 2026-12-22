@@ -18,7 +18,7 @@ export type Status = {
   changes: Change[]
 }
 export type Commit = { hash: string; author: string; time: number; subject: string; body: string }
-export type FilePair = { original: string; modified: string; note: string | null; editable: boolean }
+export type FilePair = { original: string; modified: string; note: string | null; editable: boolean; stamp?: number }
 export type Branch = { name: string; remote: boolean; current: boolean; ahead: number; behind: number }
 export type Remote = { name: string; url: string }
 export type Identity = { name: string | null; email: string | null; own: boolean; sshKey: string | null; customSsh: boolean }
@@ -56,6 +56,8 @@ export const api = {
     invoke<void>('resolve', { repo, path, side, text: text ?? null }),
   saveFile: (repo: string, path: string, before: string, text: string) => invoke<void>('save_file', { repo, path, before, text }),
   versions: (repo: string, path: string, rev: string | null) => invoke<Version[]>('versions', { repo, path, rev }),
+  /** Empty when the file is not there. */
+  image: (repo: string, rev: string | null, path: string) => invoke<ArrayBuffer>('image', { repo, rev, path }),
   versionPair: (repo: string, hash: string, old: string, path: string) => invoke<FilePair>('version_pair', { repo, hash, old, path }),
   restoreVersion: (repo: string, hash: string, old: string, path: string) => invoke<void>('restore_version', { repo, hash, old, path }),
   /** With `parent`, the state just before `rev`. */
