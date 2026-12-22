@@ -532,6 +532,7 @@ export function App() {
                   {busy[p] && <span className="muted">{busy[p]}</span>}
                   {e?.error && <span className="badge bad">{t('error')}</span>}
                   {!!s?.changes.length && <span className="badge changed" title={t('uncommitted', count('file', s.changes.length))}>{s.changes.length}</span>}
+                  {s?.local && <span className="badge muted" title={t('noRemotes')}>{t('localOnly')}</span>}
                   {!!s?.unpushed && <span className="badge ahead" title={t('notPushed', count('commit', s.unpushed))}>↑{s.unpushed}</span>}
                   {!!s?.behind && <span className="badge" title={t('canPull', count('commit', s.behind))}>↓{s.behind}</span>}
                 </span>
@@ -604,7 +605,7 @@ export function App() {
             <section className="mid" style={{ width: midW }}>
               <div className="tabs" role="tablist">
                 <button role="tab" aria-selected={tab === 'changes'} onClick={() => setTab('changes')}>{t('changes')} <b>{changes.length || ''}</b></button>
-                <button role="tab" aria-selected={tab === 'commits'} onClick={() => setTab('commits')}>{t('unpushedTab')} <b>{status?.unpushed || ''}</b></button>
+                <button role="tab" aria-selected={tab === 'commits'} onClick={() => setTab('commits')}>{t(status?.local ? 'commitsTab' : 'unpushedTab')} <b>{status?.unpushed || ''}</b></button>
                 <button role="tab" aria-selected={tab === 'stash'} onClick={() => setTab('stash')}>{t('stash')} <b>{stashes.length || ''}</b></button>
               </div>
               {entries[repo]?.error && <p className="error">{entries[repo].error}</p>}

@@ -83,6 +83,8 @@ pub struct Status {
     pub unpushed: u32,
     /// Local branches other than the current one with commits that no remote has.
     pub other_unpushed: Vec<String>,
+    /// No remotes: there is nowhere to push, so nothing counts as not pushed.
+    pub local: bool,
     pub push_target: Option<String>,
     /// The last commit exists only here, so rewriting it harms nobody.
     pub can_amend: bool,
@@ -144,7 +146,10 @@ pub fn status(repo: &Path) -> Res<Status> {
     if !upstream_exists {
         s.upstream = None;
     }
-    if s.has_commits {
+    s.local = git(repo, &["remote"])?.trim().is_empty();
+    if s.has_commits && s.local {
+        s.can_amend = true;
+    } else if s.has_commits {
         let mut args = vec!["rev-list", "--count", "--first-parent"];
         args.extend(unpushed_range(upstream_exists));
         s.unpushed = git(repo, &args)?.trim().parse().unwrap_or(0);

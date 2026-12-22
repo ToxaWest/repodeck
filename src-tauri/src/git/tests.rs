@@ -113,7 +113,7 @@ fn first_commit_and_no_remote() {
     assert!(unpushed(d.path()).unwrap().is_empty());
     commit(d.path(), &["x".into()], "first", false).unwrap();
     let s = status(d.path()).unwrap();
-    assert_eq!((s.unpushed, s.push_target), (1, None));
+    assert_eq!((s.unpushed, s.push_target, s.local, s.can_amend), (0, None, true, true));
     let c = unpushed(d.path()).unwrap();
     assert_eq!(commit_pair(d.path(), &c[0].hash, "x", None).unwrap().original, "");
     assert!(push(d.path()).is_err());

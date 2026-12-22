@@ -9,6 +9,8 @@ export type Status = {
   behind: number
   unpushed: number
   otherUnpushed: string[]
+  /** No remotes, so nothing counts as not pushed. */
+  local: boolean
   pushTarget: string | null
   canAmend: boolean
   hasCommits: boolean
