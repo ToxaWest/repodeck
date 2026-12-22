@@ -397,10 +397,18 @@ export function App() {
   ]
   // A rename that is not committed yet has its history under the old name.
   const showHistory = (f: Change, rev: string | null) => setFileAt({ path: !rev && f.orig ? f.orig : f.path, rev, current: f.path, tab: 'history' })
+  const ignoreItems = (path: string): MenuItem[] => {
+    const add = (what: 'file' | 'folder' | 'extension', label: string): MenuItem => ({
+      label: t('ignore', label), run: () => void act(repo, '…', () => api.addIgnore(repo, path, what), t('ignored', label)),
+    })
+    const extension = /[^/]\.([^./]+)$/.exec(path)?.[1]
+    return ['line', add('file', baseName(path)), ...(path.includes('/') ? [add('folder', `${dirName(path)}/`)] : []), ...(extension ? [add('extension', `*.${extension}`)] : [])]
+  }
   /** `rev` is null for the working file. */
   const fileMenu = (f: Change, rev: string | null): MenuItem[] => [
     { label: t('showHistory'), disabled: f.kind === 'untracked', run: () => showHistory(f, rev) },
     { label: t('showBlame'), disabled: f.kind === 'untracked' || f.kind === 'deleted', run: () => setFileAt({ path: f.path, rev, tab: 'blame' }) },
+    ...(f.kind === 'untracked' && !rev ? ignoreItems(f.path) : []),
     'line',
     { label: t('copyPath'), run: () => void navigator.clipboard.writeText(f.path).then(() => toast(`${f.path}: ${t('copied')}`), e => toast(String(e), true)) },
   ]

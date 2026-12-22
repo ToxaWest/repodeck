@@ -56,6 +56,7 @@ export const api = {
     invoke<void>('resolve', { repo, path, side, text: text ?? null }),
   saveFile: (repo: string, path: string, before: string, text: string) => invoke<void>('save_file', { repo, path, before, text }),
   versions: (repo: string, path: string, rev: string | null) => invoke<Version[]>('versions', { repo, path, rev }),
+  addIgnore: (repo: string, path: string, what: 'file' | 'folder' | 'extension') => invoke<void>('add_ignore', { repo, path, what }),
   /** Empty when the file is not there. */
   image: (repo: string, rev: string | null, path: string) => invoke<ArrayBuffer>('image', { repo, rev, path }),
   versionPair: (repo: string, hash: string, old: string, path: string) => invoke<FilePair>('version_pair', { repo, hash, old, path }),
