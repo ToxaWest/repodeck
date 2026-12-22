@@ -1,8 +1,7 @@
-use serde::Deserialize;
 use std::{
     ffi::OsStr,
     io::{Read, Write},
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Stdio},
     sync::OnceLock,
     thread,
@@ -97,51 +96,18 @@ pub fn exec(mut cmd: Command, stdin: Option<Vec<u8>>, timeout: Duration) -> Resu
     }
 }
 
-#[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "lowercase")]
-pub enum App {
-    Webstorm,
-    Files,
-}
-
-pub fn open_in(repo: &Path, app: App) -> Result<(), String> {
-    let mac = cfg!(target_os = "macos");
-    let mut attempts: Vec<Command> = vec![];
-    let mut add = |program: PathBuf, args: &[&str]| {
-        let mut c = command(program);
-        c.args(args).arg(repo);
-        attempts.push(c);
-    };
-    match app {
-        App::Files => add(if mac { "open" } else { "xdg-open" }.into(), &[]),
-        App::Webstorm if mac => {
-            add("open".into(), &["-a", "WebStorm"]);
-            add("webstorm".into(), &[]);
-        }
-        App::Webstorm => {
-            add("webstorm".into(), &[]);
-            add("webstorm.sh".into(), &[]);
-            if let Some(h) = std::env::var_os("HOME") {
-                add(Path::new(&h).join(".local/share/JetBrains/Toolbox/scripts/webstorm"), &[]);
-            }
+/// Shows the folder in the file manager.
+pub fn open_folder(repo: &Path) -> Result<(), String> {
+    let mut c = command(if cfg!(target_os = "macos") { "open" } else { "xdg-open" });
+    c.arg(repo).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = c.spawn().map_err(|_| "@open")?;
+    // A launcher that is still running after a moment has opened the folder.
+    match child.wait_timeout(Duration::from_secs(3)) {
+        Ok(Some(s)) if !s.success() => return Err("@open".into()),
+        Ok(Some(_)) => {}
+        _ => {
+            thread::spawn(move || child.wait());
         }
     }
-    for mut c in attempts {
-        let Ok(mut child) = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else {
-            continue;
-        };
-        // A launcher that is still running after a moment has opened the app.
-        match child.wait_timeout(Duration::from_secs(3)) {
-            Ok(Some(s)) if !s.success() => continue,
-            Ok(Some(_)) => {}
-            _ => {
-                thread::spawn(move || child.wait());
-            }
-        }
-        return Ok(());
-    }
-    Err(match app {
-        App::Webstorm => "@no_webstorm".into(),
-        App::Files => "@open".into(),
-    })
+    Ok(())
 }

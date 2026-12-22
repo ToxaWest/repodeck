@@ -276,7 +276,7 @@ export function App() {
     return config.repos.filter(p => (q ? p.toLowerCase().includes(q) : !onlyAttention || p === repo || needsAttention(entries[p])))
   }, [config.repos, entries, onlyAttention, query, repo])
 
-  // Tracked changes are ticked from the start, new files are not, as in WebStorm.
+  // Tracked changes are ticked from the start, new files are not.
   const isChecked = (c: Change) => checks[c.path] ?? c.kind !== 'untracked'
   const picked = changes.filter(isChecked)
   const tracked = changes.filter(c => c.kind !== 'untracked').sort((a, b) => Number(b.kind === 'conflict') - Number(a.kind === 'conflict'))
@@ -585,9 +585,8 @@ export function App() {
               </>
             )}
             <span className="grow muted ellipsis">{busy[repo]}</span>
-            <button className="ghost" onClick={() => void api.openIn(repo, 'webstorm').catch(e => toast(errorText(e), true))}>WebStorm</button>
             <IconButton icon="settings" label={t('projectSettings')} onClick={() => setShowProject(true)} />
-            <IconButton icon="folder" label={t('openFolder')} onClick={() => void api.openIn(repo, 'files').catch(e => toast(errorText(e), true))} />
+            <IconButton icon="folder" label={t('openFolder')} onClick={() => void api.openFolder(repo).catch(e => toast(errorText(e), true))} />
             <button className="ghost" disabled={isBusy} onClick={() => void act(repo, 'Fetch…', () => api.fetch(repo), t('fetched'))}><Icon name="fetch" />Fetch</button>
             <div className="line split">
               {status && status.ahead > 0 && status.behind > 0 ? (

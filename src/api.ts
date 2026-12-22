@@ -92,5 +92,5 @@ export const api = {
   branches: (repo: string) => invoke<Branch[]>('branches', { repo }),
   switchBranch: (repo: string, name: string, mode: 'local' | 'track' | 'create') =>
     invoke<void>('switch_branch', { repo, name, mode }),
-  openIn: (repo: string, app: 'webstorm' | 'files') => invoke<void>('open_in', { repo, app }),
+  openFolder: (repo: string) => invoke<void>('open_folder', { repo }),
 }

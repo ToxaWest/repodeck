@@ -148,8 +148,8 @@ async fn switch_branch(repo: PathBuf, name: String, mode: git::SwitchMode) -> Re
     bg(move || git::switch(&repo, &name, mode)).await
 }
 #[tauri::command]
-async fn open_in(repo: PathBuf, app: run::App) -> Res<()> {
-    bg(move || run::open_in(&repo, app)).await
+async fn open_folder(repo: PathBuf) -> Res<()> {
+    bg(move || run::open_folder(&repo)).await
 }
 
 #[tauri::command]
@@ -187,7 +187,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             scan, home_dir, status, unpushed, commit_files, worktree_pair, commit_pair, commit,
-            last_message, discard, push, fetch, pull, pull_from, add_ignore, image, versions, version_pair, restore_version, blame, log_page, containing, run_op, stashes, conflict, resolve, save_file, abort, merge_message, branches, switch_branch, open_in,
+            last_message, discard, push, fetch, pull, pull_from, add_ignore, image, versions, version_pair, restore_version, blame, log_page, containing, run_op, stashes, conflict, resolve, save_file, abort, merge_message, branches, switch_branch, open_folder,
             remotes, save_remote, remove_remote, identity, set_identity, check_init, init_repo
         ])
         .run(tauri::generate_context!())
