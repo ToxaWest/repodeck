@@ -5,6 +5,8 @@ import { BranchMenu } from './BranchMenu'
 import { ConflictPane } from './ConflictPane'
 import { DiffPane } from './DiffPane'
 import { FileDialog, type FileAt } from './FileDialog'
+import { FilesView, type FilesTarget } from './FilesView'
+import { QuickOpen } from './QuickOpen'
 import { InitDialog } from './InitDialog'
 import { ProjectDialog } from './ProjectDialog'
 import { LogView } from './LogView'
@@ -23,7 +25,8 @@ type Confirm = { title: string; body: string; files: string[]; action: string; r
 const needsAttention = (e?: Entry) =>
   !!e?.error || (!!e?.status && (e.status.changes.length > 0 || e.status.unpushed > 0 || e.status.otherUnpushed.length > 0))
 
-const MOD = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'
+const MAC = navigator.platform.startsWith('Mac')
+const MOD = MAC ? '⌘' : 'Ctrl+'
 
 export function App() {
   const [config, setConfig] = useStored<Config>('config', emptyConfig)
@@ -32,7 +35,7 @@ export function App() {
   const [drafts, setDrafts] = useStored<Record<string, string>>('drafts', {})
   const [onlyAttention, setOnlyAttention] = useStored('onlyAttention', true)
   const [sideBySide, setSideBySide] = useStored('sideBySide', true)
-  const [view, setView] = useStored<'commit' | 'log'>('view', 'commit')
+  const [view, setView] = useStored<'commit' | 'log' | 'files'>('view', 'commit')
   const [leftW, setLeftW] = useStored('leftW', 290)
   const [collapsed, setCollapsed] = useStored('projectsCollapsed', false)
   const [midW, setMidW] = useStored('midW', 370)
@@ -49,7 +52,9 @@ export function App() {
   const [rev, setRev] = useState(0)
   const edits = useRef(0)
   const [fileAt, setFileAt] = useState<FileAt | null>(null)
-  const [focus, setFocus] = useState<{ hash: string } | null>(null)
+  const [quickOpen, setQuickOpen] = useState(false)
+  const [filesTarget, setFilesTarget] = useState<(FilesTarget & { repo: string }) | null>(null)
+  const [focus, setFocus] = useState<{ repo: string; hash: string } | null>(null)
   const [commits, setCommits] = useState<Commit[]>([])
   const [openCommit, setOpenCommit] = useState<{ hash: string; files: Change[] } | null>(null)
   const [selected, setSelected] = useState<Selected | null>(null)
@@ -173,7 +178,7 @@ export function App() {
 
   // Another project: drop everything that belonged to the previous one.
   useEffect(() => {
-    setSelected(null); setChecks({}); setAmend(false); setOpenCommit(null); setCommits([]); setShowBranches(false); setFileAt(null); setFocus(null)
+    setSelected(null); setChecks({}); setAmend(false); setOpenCommit(null); setCommits([]); setShowBranches(false); setFileAt(null); setFocus(null); setFilesTarget(null)
     const s = entries[repo]?.status
     setTab(s && !s.changes.length && s.unpushed ? 'commits' : 'changes')
   }, [repo]) // eslint-disable-line
@@ -207,13 +212,18 @@ export function App() {
   }, [setCollapsed])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.code !== 'Digit1' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.repeat || document.querySelector('dialog[open]')) return
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.repeat || document.querySelector('dialog[open]')) return
+      const run = !e.shiftKey ? { Digit1: togglePanel }[e.code]
+        : repo ? { KeyO: () => setQuickOpen(true), KeyF: () => { setView('files'); setFilesTarget({ repo, search: true }) } }[e.code] : undefined
+      if (!run) return
+      // The editor has its own use for some of these.
       e.preventDefault()
-      togglePanel()
+      e.stopPropagation()
+      run()
     }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [togglePanel])
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [togglePanel, repo, setView])
 
   // Git has already written a message for the merge commit.
   const merging = status?.operation === 'merge'
@@ -397,6 +407,12 @@ export function App() {
   ]
   // A rename that is not committed yet has its history under the old name.
   const showHistory = (f: Change, rev: string | null) => setFileAt({ path: !rev && f.orig ? f.orig : f.path, rev, current: f.path, tab: 'history' })
+  const copyPath = (path: string) => void navigator.clipboard.writeText(path).then(() => toast(`${path}: ${t('copied')}`), e => toast(String(e), true))
+  const showFile = (path: string) => {
+    setQuickOpen(false)
+    setView('files')
+    setFilesTarget({ repo, path })
+  }
   const ignoreItems = (path: string): MenuItem[] => {
     const add = (what: 'file' | 'folder' | 'extension', label: string): MenuItem => ({
       label: t('ignore', label), run: () => void act(repo, '…', () => api.addIgnore(repo, path, what), t('ignored', label)),
@@ -410,12 +426,13 @@ export function App() {
     { label: t('showBlame'), disabled: f.kind === 'untracked' || f.kind === 'deleted', run: () => setFileAt({ path: f.path, rev, tab: 'blame' }) },
     ...(f.kind === 'untracked' && !rev ? ignoreItems(f.path) : []),
     'line',
-    { label: t('copyPath'), run: () => void navigator.clipboard.writeText(f.path).then(() => toast(`${f.path}: ${t('copied')}`), e => toast(String(e), true)) },
+    ...(rev || f.kind === 'deleted' || view === 'files' ? [] : [{ label: t('showInFiles'), run: () => showFile(f.path) }]),
+    { label: t('copyPath'), run: () => copyPath(f.path) },
   ]
   const showCommit = (hash: string) => {
     setFileAt(null)
     setView('log')
-    setFocus({ hash })
+    setFocus({ repo, hash })
   }
   const askForcePush = () => {
     const path = repo
@@ -574,6 +591,7 @@ export function App() {
             <div className="seg views" role="group" aria-label={t('view')}>
               <button aria-pressed={view === 'commit'} onClick={() => setView('commit')}>{t('viewCommit')} <b>{changes.length || ''}</b></button>
               <button aria-pressed={view === 'log'} onClick={() => setView('log')}>{t('viewLog')}</button>
+              <button aria-pressed={view === 'files'} title={t('filesHint', MOD, MAC ? '⇧' : 'Shift+')} onClick={() => setView('files')}>{t('files')}</button>
             </div>
             {status?.operation && (
               <>
@@ -601,9 +619,12 @@ export function App() {
               <IconButton icon="chevron" label={t('forcePush')} disabled={isBusy || !status?.pushTarget} onClick={askForcePush} />
             </div>
           </header>
-          {view === 'log' ? (
+          {view === 'files' ? (
+            <FilesView key={repo} repo={repo} version={status} changes={changes} target={filesTarget?.repo === repo ? filesTarget : null} fileMenu={f => fileMenu(f, null)} openMenu={openMenu} onCopy={copyPath}
+              onHistory={path => showHistory(changes.find(c => c.path === path) ?? { path, orig: null, kind: 'modified' }, null)} onBlame={path => setFileAt({ path, rev: null, tab: 'blame' })} />
+          ) : view === 'log' ? (
             <LogView
-              key={repo} repo={repo} version={status} rev={rev} branchMenu={branchMenu} commitMenu={commitMenu} openMenu={openMenu} fileMenu={fileMenu} focus={focus}
+              key={repo} repo={repo} version={status} rev={rev} branchMenu={branchMenu} commitMenu={commitMenu} openMenu={openMenu} fileMenu={fileMenu} focus={focus?.repo === repo ? focus : null}
               onHistory={(path, rev) => setFileAt({ path, rev, tab: 'history' })} sideBySide={sideBySide} setSideBySide={setSideBySide} notify={toast}
               uncommitted={changes.length} onUncommitted={() => { setView('commit'); setTab('changes') }}
               onCheckout={(name, mode) => void act(repo, 'Checkout…', () => api.switchBranch(repo, name, mode), t('onBranch', name))}
@@ -709,6 +730,7 @@ export function App() {
       )}
       {initDir && <InitDialog dir={initDir} onCreate={createRepo} onClose={() => setInitDir('')} />}
       {showSettings && <Settings config={config} onClose={() => setShowSettings(false)} onSave={c => { setShowSettings(false); setConfig(c); void scan(c) }} />}
+      {quickOpen && repo && <QuickOpen repo={repo} changes={changes} onOpen={showFile} onClose={() => setQuickOpen(false)} />}
       {fileAt && repo && (
         <FileDialog
           key={`${fileAt.path}\n${fileAt.rev}\n${fileAt.tab}`} repo={repo} file={fileAt} sideBySide={sideBySide} setSideBySide={setSideBySide} onCommit={showCommit} onClose={() => setFileAt(null)}

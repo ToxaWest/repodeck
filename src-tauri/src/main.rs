@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod files;
 mod git;
 mod history;
 mod ignore;
@@ -116,6 +117,18 @@ async fn version_pair(repo: PathBuf, hash: String, old: String, path: String) ->
     bg(move || history::version_pair(&repo, &hash, &old, &path)).await
 }
 #[tauri::command]
+async fn list_files(repo: PathBuf) -> Res<Vec<String>> {
+    bg(move || files::list(&repo)).await
+}
+#[tauri::command]
+async fn read_file(repo: PathBuf, path: String) -> Res<FilePair> {
+    bg(move || files::read(&repo, &path)).await
+}
+#[tauri::command]
+async fn search(repo: PathBuf, query: String, how: files::How) -> Res<files::Matches> {
+    bg(move || files::search(&repo, &query, how)).await
+}
+#[tauri::command]
 async fn add_ignore(repo: PathBuf, path: String, what: ignore::What) -> Res<()> {
     bg(move || ignore::add(&repo, &path, what)).await
 }
@@ -187,7 +200,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             scan, home_dir, status, unpushed, commit_files, worktree_pair, commit_pair, commit,
-            last_message, discard, push, fetch, pull, pull_from, add_ignore, image, versions, version_pair, restore_version, blame, log_page, containing, run_op, stashes, conflict, resolve, save_file, abort, merge_message, branches, switch_branch, open_folder,
+            last_message, discard, push, fetch, pull, pull_from, list_files, read_file, search, add_ignore, image, versions, version_pair, restore_version, blame, log_page, containing, run_op, stashes, conflict, resolve, save_file, abort, merge_message, branches, switch_branch, open_folder,
             remotes, save_remote, remove_remote, identity, set_identity, check_init, init_repo
         ])
         .run(tauri::generate_context!())

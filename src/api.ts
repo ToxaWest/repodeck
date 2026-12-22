@@ -40,6 +40,8 @@ export type Op =
   | { op: 'stashPop' | 'stashDrop'; hash: string }
 export type Stash = { hash: string; time: number; subject: string }
 export type Conflict = { base: string | null; ours: string | null; theirs: string | null; merged: string; text: boolean }
+export type SearchHow = { case: boolean; word: boolean; regex: boolean }
+export type Match = { path: string; line: number; column: number; text: string; at: number }
 export type Version = Change & { hash: string; author: string; email: string; time: number; subject: string }
 export type Origin = { hash: string; author: string; email: string; time: number; subject: string; previous: [string, string] | null }
 export type Blame = { commits: Origin[]; lines: number[]; text: string }
@@ -56,6 +58,10 @@ export const api = {
     invoke<void>('resolve', { repo, path, side, text: text ?? null }),
   saveFile: (repo: string, path: string, before: string, text: string) => invoke<void>('save_file', { repo, path, before, text }),
   versions: (repo: string, path: string, rev: string | null) => invoke<Version[]>('versions', { repo, path, rev }),
+  listFiles: (repo: string) => invoke<string[]>('list_files', { repo }),
+  /** The text is in `modified`. */
+  readFile: (repo: string, path: string) => invoke<FilePair>('read_file', { repo, path }),
+  search: (repo: string, query: string, how: SearchHow) => invoke<{ list: Match[]; more: boolean }>('search', { repo, query, how }),
   addIgnore: (repo: string, path: string, what: 'file' | 'folder' | 'extension') => invoke<void>('add_ignore', { repo, path, what }),
   /** Empty when the file is not there. */
   image: (repo: string, rev: string | null, path: string) => invoke<ArrayBuffer>('image', { repo, rev, path }),

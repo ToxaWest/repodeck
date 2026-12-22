@@ -37,7 +37,7 @@ export default function BlameView({ repo, path, rev, onCommit }: { repo: string;
   const o: Origin | undefined = blame?.commits[blame.lines[line - 1]]
   return (
     <div className="blame-view">
-      {error ? <p className="error">{error}</p> : <div className="diff-host" ref={host} />}
+      {error ? <p className="error">{error}</p> : <div className="diff-host" ref={host}>{!blame && <p className="empty">{t('loadingBlame')}</p>}</div>}
       <div className="line blame-info">
         {stack.length > 1 && <button onClick={() => setStack(s => s.slice(0, -1))}>← {t('back')}</button>}
         {o && (isLocal(o) ? <span className="muted grow">{t('notCommitted')}</span> : (
