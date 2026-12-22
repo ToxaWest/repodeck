@@ -320,15 +320,17 @@ pub fn pair(a: Res<Vec<u8>>, b: Res<Vec<u8>>) -> FilePair {
     }
 }
 
+/// The editor would unify mixed line ends and drop a byte order mark.
+pub fn survives_editor(b: &[u8]) -> bool {
+    let (lf, crlf) = (b.iter().filter(|c| **c == b'\n').count(), b.windows(2).filter(|w| w == b"\r\n").count());
+    let lone_cr = b.iter().filter(|c| **c == b'\r').count() != crlf;
+    std::str::from_utf8(b).is_ok_and(|s| !s.starts_with('\u{feff}')) && !lone_cr && (crlf == 0 || crlf == lf)
+}
+
 pub fn worktree_pair(repo: &Path, path: &str, orig: Option<&str>) -> Res<FilePair> {
     let file = worktree_file(repo, path);
     let regular = fs::symlink_metadata(repo.join(path)).is_ok_and(|m| m.is_file());
-    let clean = file.as_ref().is_ok_and(|b| {
-        // The editor would unify mixed line ends and drop a byte order mark.
-        let (lf, crlf) = (b.iter().filter(|c| **c == b'\n').count(), b.windows(2).filter(|w| w == b"\r\n").count());
-        let lone_cr = b.iter().filter(|c| **c == b'\r').count() != crlf;
-        std::str::from_utf8(b).is_ok_and(|s| !s.starts_with('\u{feff}')) && !lone_cr && (crlf == 0 || crlf == lf)
-    });
+    let clean = file.as_ref().is_ok_and(|b| survives_editor(b));
     let mut p = pair(blob(repo, "HEAD", orig.unwrap_or(path)), file);
     p.editable = p.note.is_none() && regular && clean;
     if p.note.is_some() {
@@ -466,7 +468,7 @@ pub fn discard(repo: &Path, paths: &[String]) -> Res<()> {
     Ok(())
 }
 
-fn to_trash(paths: &[std::path::PathBuf]) -> Res<()> {
+pub fn to_trash(paths: &[std::path::PathBuf]) -> Res<()> {
     #[allow(unused_mut)]
     let mut ctx = trash::TrashContext::default();
     #[cfg(target_os = "macos")]

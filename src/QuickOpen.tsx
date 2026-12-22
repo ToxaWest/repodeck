@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Change } from './api'
-import { findFiles } from './files'
+import { findFiles, isEnv } from './files'
 import { errorText, t } from './i18n'
 import { ROW, Rows } from './Rows'
 import { baseName, dirName } from './store'
@@ -14,7 +14,7 @@ export function QuickOpen({ repo, changes, onOpen, onClose }: { repo: string; ch
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => {
     input.current?.focus()
-    api.listFiles(repo).then(setFiles, e => setError(errorText(e)))
+    api.listFiles(repo).then(l => setFiles([...l.files, ...l.ignored.filter(isEnv)]), e => setError(errorText(e)))
   }, [repo])
   // Before anything is typed, the files being worked on.
   const found = useMemo(() => (q.trim() ? findFiles(files ?? [], q, 100) : changes.filter(c => c.kind !== 'deleted').map(c => c.path)), [files, q, changes])

@@ -58,7 +58,14 @@ export const api = {
     invoke<void>('resolve', { repo, path, side, text: text ?? null }),
   saveFile: (repo: string, path: string, before: string, text: string) => invoke<void>('save_file', { repo, path, before, text }),
   versions: (repo: string, path: string, rev: string | null) => invoke<Version[]>('versions', { repo, path, rev }),
-  listFiles: (repo: string) => invoke<string[]>('list_files', { repo }),
+  listFiles: (repo: string) => invoke<{ files: string[]; ignored: string[] }>('list_files', { repo }),
+  /** The contents of an ignored folder. Folders end with a slash. */
+  listDir: (repo: string, path: string) => invoke<string[]>('list_dir', { repo, path }),
+  createFile: (repo: string, path: string) => invoke<void>('create_file', { repo, path }),
+  renameFile: (repo: string, from: string, to: string) => invoke<void>('rename_file', { repo, from, to }),
+  trashFile: (repo: string, path: string) => invoke<void>('trash_file', { repo, path }),
+  /** Shows it in the file manager. */
+  reveal: (repo: string, path: string) => invoke<void>('reveal', { repo, path }),
   /** The text is in `modified`. */
   readFile: (repo: string, path: string) => invoke<FilePair>('read_file', { repo, path }),
   search: (repo: string, query: string, how: SearchHow) => invoke<{ list: Match[]; more: boolean }>('search', { repo, query, how }),

@@ -117,8 +117,28 @@ async fn version_pair(repo: PathBuf, hash: String, old: String, path: String) ->
     bg(move || history::version_pair(&repo, &hash, &old, &path)).await
 }
 #[tauri::command]
-async fn list_files(repo: PathBuf) -> Res<Vec<String>> {
+async fn list_files(repo: PathBuf) -> Res<files::Listing> {
     bg(move || files::list(&repo)).await
+}
+#[tauri::command]
+async fn list_dir(repo: PathBuf, path: String) -> Res<Vec<String>> {
+    bg(move || files::list_dir(&repo, &path)).await
+}
+#[tauri::command]
+async fn create_file(repo: PathBuf, path: String) -> Res<()> {
+    bg(move || files::create(&repo, &path)).await
+}
+#[tauri::command]
+async fn rename_file(repo: PathBuf, from: String, to: String) -> Res<()> {
+    bg(move || files::rename(&repo, &from, &to)).await
+}
+#[tauri::command]
+async fn trash_file(repo: PathBuf, path: String) -> Res<()> {
+    bg(move || files::trash(&repo, &path)).await
+}
+#[tauri::command]
+async fn reveal(repo: PathBuf, path: String) -> Res<()> {
+    bg(move || files::reveal(&repo, &path)).await
 }
 #[tauri::command]
 async fn read_file(repo: PathBuf, path: String) -> Res<FilePair> {
@@ -200,7 +220,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             scan, home_dir, status, unpushed, commit_files, worktree_pair, commit_pair, commit,
-            last_message, discard, push, fetch, pull, pull_from, list_files, read_file, search, add_ignore, image, versions, version_pair, restore_version, blame, log_page, containing, run_op, stashes, conflict, resolve, save_file, abort, merge_message, branches, switch_branch, open_folder,
+            last_message, discard, push, fetch, pull, pull_from, list_files, list_dir, create_file, rename_file, trash_file, reveal, read_file, search, add_ignore, image, versions, version_pair, restore_version, blame, log_page, containing, run_op, stashes, conflict, resolve, save_file, abort, merge_message, branches, switch_branch, open_folder,
             remotes, save_remote, remove_remote, identity, set_identity, check_init, init_repo
         ])
         .run(tauri::generate_context!())

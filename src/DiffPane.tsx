@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { Blame, FilePair } from './api'
-import type { Edit } from './Diff'
+import type { Edit } from './autosave'
 import { errorText, t } from './i18n'
 import { ImageDiff, isImage, isSvg, type ImagePair } from './ImageDiff'
 import { useStored } from './store'

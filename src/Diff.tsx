@@ -1,14 +1,9 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import type { Blame, FilePair } from './api'
+import { autosave, type Edit } from './autosave'
 import { gutter } from './blame'
 import { t } from './i18n'
 import { createModel, editorOptions, monaco, replaceLines } from './monaco'
-
-export type Edit = {
-  /** Called on every change, so that a read already under way is not shown over it. */
-  touch: () => void
-  save: (before: string, text: string) => Promise<boolean>
-}
 
 type Change = { o: number; olen: number; m: number; mlen: number }
 /** The editor reports an empty side as the line before it, with 0 for its end. */
@@ -35,8 +30,7 @@ export default function Diff({ pair, path, sideBySide, edit, blame, go }: {
   const editor = useRef<monaco.editor.IStandaloneDiffEditor>(null)
   const latest = useRef(edit)
   latest.current = edit
-  /** What is on disk, as far as this editor knows. */
-  const disk = useRef(pair.modified)
+  const saver = useRef<ReturnType<typeof autosave>>(null)
   const drawArrows = useRef(() => {})
   const editable = !!edit && pair.editable
 
@@ -99,28 +93,9 @@ export default function Diff({ pair, path, sideBySide, edit, blame, go }: {
     })
     const drawn = e.onDidUpdateDiff(draw)
 
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let saving = Promise.resolve()
-    const save = () => {
-      timer = undefined
-      const text = model.modified.getValue(undefined, true)
-      saving = saving.then(async () => {
-        if (text === disk.current || !latest.current) return
-        const before = disk.current
-        disk.current = text
-        // After a refusal the next read brings in what is really there.
-        if (!(await latest.current.save(before, text))) disk.current = ''
-      })
-    }
-    const sub = model.modified.onDidChangeContent(c => {
-      if (c.isFlush) return
-      latest.current?.touch()
-      clearTimeout(timer)
-      timer = setTimeout(save, 500)
-    })
+    saver.current = autosave(right, pair.modified, () => latest.current, 500)
     return () => {
-      if (timer) { clearTimeout(timer); save() }
-      sub.dispose()
+      saver.current!.dispose()
       drawn.dispose()
       click.dispose()
       go.current = null
@@ -145,8 +120,7 @@ export default function Diff({ pair, path, sideBySide, edit, blame, go }: {
     const m = editor.current?.getModel()
     if (!m) return
     if (m.original.getValue(undefined, true) !== pair.original) m.original.setValue(pair.original)
-    if (m.modified.getValue(undefined, true) !== pair.modified) m.modified.setValue(pair.modified)
-    disk.current = pair.modified
+    saver.current!.show(pair.modified)
   }, [pair])
 
   return <div className="diff-host" ref={host} />

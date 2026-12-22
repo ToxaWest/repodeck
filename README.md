@@ -43,7 +43,9 @@ Three panes: yours, the result, incoming. Every change can be taken or dropped, 
 ![The log with the changes of a commit](docs/log.png)
 
 **Files and history**
-- Project tree without ignored files, go to file by a part of its name, text search in the whole project. Files here are read-only.
+- Project tree, go to file by a part of its name, text search in the whole project.
+- Simple editing that saves by itself, for a config or an `.env`. `.env` files are always shown, everything else that `.gitignore` hides on request.
+- Create, rename, move to the trash, show in the file manager.
 - History of a file across renames: compare any version with the current file or restore it.
 - Blame, including the file as it was before a given commit.
 

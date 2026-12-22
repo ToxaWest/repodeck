@@ -3,7 +3,7 @@
 Desktop app (Tauri 2, React 19, TypeScript, Monaco) that finds all Git projects on a computer and covers the Git work people otherwise keep an IDE open for.
 The user reviews and pushes code that AI agents write in a terminal. WebStorm's Git tools are the reference for how things should look and behave.
 
-The user decided against an embedded terminal, AI features and checks before a push. Do not add them. The Files view is read-only: code is edited only in the diff and the merge result.
+The user decided against an embedded terminal, AI features and checks before a push. Do not add them. Editing in the Files view is for small fixes: no completion, error checks, formatting or replacing across files.
 
 ## Commands
 
@@ -32,7 +32,7 @@ Before you commit, `npm run build` and `cargo test` must pass. There are no fron
 | `git.rs` | Status, diff, commit, fetch, pull, push, branches |
 | `ops.rs` | Merge, rebase, cherry-pick, stash, conflicts, saving an edited file |
 | `log.rs`, `history.rs` | The log; file history, blame, restoring a version |
-| `files.rs`, `image.rs`, `ignore.rs` | File list and text search; pictures; `.gitignore` rules |
+| `files.rs`, `image.rs`, `ignore.rs` | File list, text search, creating, renaming and removing files; pictures; `.gitignore` rules |
 | `setup.rs` | Remotes, author and SSH key, new repositories |
 
 - Everything goes through the system `git`, so the user's keys, hooks and settings apply. Do not add a Git library.
@@ -51,6 +51,7 @@ Before you commit, `npm run build` and `cargo test` must pass. There are no fron
 - The selected project is polled every 3 seconds. Status objects keep their identity when nothing changed, so do not replace them needlessly: that redraws the diff.
 - A request can finish after the user has switched to another project or file. Ignore late answers, and keep view state per repository.
 - Long lists of files use `Rows.tsx`, which draws only the visible rows. Projects can have 50,000 files.
+- Editors save through `autosave.ts`. It keeps what is typed when the file is read again meanwhile, and never writes over a change made by another program.
 - Monaco is used for highlighting, diff and editing only, without language services. Dispose editors and models.
 - The app runs in WebKit on both systems, not in Chromium. For example, a flex or grid `button` on macOS does not stretch its content by itself.
 

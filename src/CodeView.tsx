@@ -1,26 +1,27 @@
 import { useEffect, useRef } from 'react'
+import { autosave, type Edit } from './autosave'
 import { createModel, editorOptions, monaco } from './monaco'
 
 /** `length` selects the match, 0 only puts the cursor there. A new object each time. */
 export type Place = { line: number; column: number; length: number }
 
-/** One file, for reading. Mounted once per file. */
-export default function CodeView({ text, path, place }: { text: string; path: string; place: Place | null }) {
+/** One file. Mounted once per file. With `edit` it can be changed and is saved by itself. */
+export default function CodeView({ text, path, place, edit }: { text: string; path: string; place: Place | null; edit?: Edit }) {
   const host = useRef<HTMLDivElement>(null)
   const editor = useRef<monaco.editor.IStandaloneCodeEditor>(null)
+  const saver = useRef<ReturnType<typeof autosave>>(null)
+  const latest = useRef(edit)
+  latest.current = edit
   useEffect(() => {
     const model = createModel(text, path)
-    const e = monaco.editor.create(host.current!, { ...editorOptions, model, readOnly: true, lineNumbersMinChars: 4 })
+    const e = monaco.editor.create(host.current!, { ...editorOptions, model, lineNumbersMinChars: 4 })
     editor.current = e
-    return () => { e.dispose(); model.dispose() }
+    // Longer than in the diff: programs that watch their settings should not see half a line.
+    saver.current = autosave(e, text, () => latest.current, 1000)
+    return () => { saver.current!.dispose(); e.dispose(); model.dispose() }
   }, []) // eslint-disable-line
-  useEffect(() => {
-    const m = editor.current!.getModel()!
-    if (m.getValue() === text) return
-    const state = editor.current!.saveViewState()
-    m.setValue(text)
-    editor.current!.restoreViewState(state)
-  }, [text])
+  useEffect(() => editor.current!.updateOptions({ readOnly: !edit }), [!edit]) // eslint-disable-line
+  useEffect(() => saver.current!.show(text), [text])
   useEffect(() => {
     if (!place) return
     const range = new monaco.Range(place.line, place.column, place.line, place.column + place.length)

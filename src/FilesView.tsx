@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { api, type Change, type FilePair, type Match, type SearchHow } from './api'
+import type { Edit } from './autosave'
 import type { Place } from './CodeView'
-import { buildTree, parents, treeRows } from './files'
+import { buildTree, isEnv, parents, treeRows } from './files'
 import { errorText, t } from './i18n'
 import { ImageDiff, isImage, isSvg } from './ImageDiff'
 import { Rows } from './Rows'
@@ -10,25 +11,28 @@ import { Icon, IconButton, Splitter, type MenuItem } from './ui'
 
 const CodeView = lazy(() => import('./CodeView'))
 
-/** What to show from outside: a file, or the search. A new object each time. */
-export type FilesTarget = { path: string } | { search: true }
+/** What to show from outside: a file, one that had another name (a folder too), or the search. A new object each time. */
+export type FilesTarget = { path: string; from?: string } | { search: true } | { removed: string }
 type Memory = { open: Set<string>; path: string; tab: 'tree' | 'search'; query: string }
 /** Where one was in every project, until the app is closed. */
 const memory = new Map<string, Memory>()
 /** Coming back to this view must not repeat an old request. */
 const done = new WeakSet<FilesTarget>()
 
-export function FilesView({ repo, version, changes, target, fileMenu, openMenu, onHistory, onBlame, onCopy }: {
+export function FilesView({ repo, version, changes, target, fileMenu, dirMenu, openMenu, onHistory, onBlame, onCopy, onNew, onSave }: {
   repo: string
   /** Changes when the status does. */
   version: unknown
   changes: Change[]
   target: FilesTarget | null
-  fileMenu: (f: Change) => MenuItem[]
+  fileMenu: (f: Change, ignored: boolean) => MenuItem[]
+  dirMenu: (path: string) => MenuItem[]
   openMenu: (e: MouseEvent, items: MenuItem[]) => void
   onHistory: (path: string) => void
   onBlame: (path: string) => void
   onCopy: (path: string) => void
+  onNew: () => void
+  onSave: (path: string, before: string, text: string) => Promise<boolean>
 }) {
   const saved = memory.get(repo)
   const [open, setOpen] = useState(saved?.open ?? new Set<string>())
@@ -38,16 +42,19 @@ export function FilesView({ repo, version, changes, target, fileMenu, openMenu, 
   useEffect(() => { memory.set(repo, { open, path, tab, query }) }, [repo, open, path, tab, query])
 
   const [width, setWidth] = useStored('filesW', 330)
-  const [files, setFiles] = useState<string[]>([])
+  const [listing, setListing] = useState<{ files: string[]; ignored: string[] }>({ files: [], ignored: [] })
+  const [showIgnored, setShowIgnored] = useStored('showIgnored', false)
+  /** What is in the unfolded ignored folders. */
+  const [inside, setInside] = useState<Record<string, string[]>>({})
   const [error, setError] = useState('')
   const [place, setPlace] = useState<Place | null>(null)
   /** The row the keyboard is on: a file or a folder. */
   const [cursor, setCursor] = useState(path)
   useEffect(() => {
     let stale = false
-    api.listFiles(repo).then(f => { if (!stale) { setFiles(f); setError('') } }, e => !stale && setError(errorText(e)))
+    api.listFiles(repo).then(f => { if (!stale) { setListing(f); setError('') } }, e => !stale && setError(errorText(e)))
     return () => { stale = true }
-  }, [repo, version])
+  }, [repo, version, target])
 
   const searchBox = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -57,6 +64,14 @@ export function FilesView({ repo, version, changes, target, fileMenu, openMenu, 
       setTab('search')
       // The input appears only after the tab does.
       requestAnimationFrame(() => searchBox.current?.select())
+    } else if ('removed' in target) {
+      setPath(p => (`${p}/`.startsWith(`${target.removed}/`) ? '' : p))
+    } else if (target.from) {
+      const { from, path: to } = target
+      const moved = (p: string) => (`${p}/`.startsWith(`${from}/`) ? to + p.slice(from.length) : p)
+      setPath(moved)
+      setCursor(to)
+      setOpen(o => new Set([...[...o].map(moved), ...parents(to)]))
     } else {
       setTab('tree')
       setPlace(null)
@@ -68,7 +83,21 @@ export function FilesView({ repo, version, changes, target, fileMenu, openMenu, 
 
   const kinds = useMemo(() => new Map(changes.map(c => [c.path, c.kind])), [changes])
   const changedDirs = useMemo(() => new Set(changes.flatMap(c => parents(c.path))), [changes])
-  const tree = useMemo(() => buildTree(files), [files])
+  const ignored = useMemo(() => new Set(listing.ignored.map(p => p.replace(/\/$/, ''))), [listing])
+  const isIgnored = (p: string) => ignored.size > 0 && (ignored.has(p) || parents(p).some(d => ignored.has(d)))
+  const unfolded = showIgnored ? [...open].filter(isIgnored).sort().join('\n') : ''
+  useEffect(() => {
+    if (!unfolded) return
+    let stale = false
+    const dirs = unfolded.split('\n')
+    // A folder that is gone by now is simply empty.
+    void Promise.all(dirs.map(d => api.listDir(repo, d).catch(() => []))).then(all => !stale && setInside(Object.fromEntries(dirs.map((d, i) => [d, all[i]]))))
+    return () => { stale = true }
+  }, [repo, unfolded, listing])
+  const tree = useMemo(() => buildTree([
+    ...listing.files,
+    ...(showIgnored ? [...listing.ignored, ...Object.values(inside).flat()] : listing.ignored.filter(isEnv)),
+  ]), [listing, showIgnored, inside])
   const rows = useMemo(() => treeRows(tree, open), [tree, open])
   const at = rows.findIndex(r => r.path === cursor)
 
@@ -90,7 +119,7 @@ export function FilesView({ repo, version, changes, target, fileMenu, openMenu, 
     else return
     e.preventDefault()
   }
-  const change = (p: string): Change => changes.find(c => c.path === p) ?? { path: p, orig: null, kind: 'modified' }
+  const change = (p: string): Change => changes.find(c => c.path === p) ?? { path: p, orig: null, kind: isIgnored(p) ? 'untracked' : 'modified' }
 
   return (
     <div className="cols">
@@ -98,6 +127,11 @@ export function FilesView({ repo, version, changes, target, fileMenu, openMenu, 
         <div className="tabs" role="tablist">
           <button role="tab" aria-selected={tab === 'tree'} onClick={() => setTab('tree')}>{t('files')}</button>
           <button role="tab" aria-selected={tab === 'search'} onClick={() => setTab('search')}>{t('textSearch')}</button>
+          <span className="grow" />
+          {tab === 'tree' && <>
+            <IconButton icon="plus" label={t('newFile')} onClick={onNew} />
+            <IconButton icon="eye" label={t('showIgnored')} active={showIgnored} onClick={() => setShowIgnored(v => !v)} />
+          </>}
         </div>
         {error && <p className="error">{error}</p>}
         {tab === 'tree' ? (
@@ -108,10 +142,10 @@ export function FilesView({ repo, version, changes, target, fileMenu, openMenu, 
               <button role="treeitem" aria-expanded={r.dir ? r.open : undefined} aria-selected={r.path === cursor} aria-level={r.depth + 1} tabIndex={-1}
                 className={`tree-row${r.path === cursor ? ' active' : ''}`} style={{ paddingLeft: 8 + r.depth * 14 }} title={r.path}
                 onClick={() => { pick(i); if (r.dir) toggle(r.path) }}
-                onContextMenu={e => openMenu(e, r.dir ? [{ label: t('copyPath'), run: () => onCopy(r.path) }] : fileMenu(change(r.path)))}>
+                onContextMenu={e => openMenu(e, r.dir ? dirMenu(r.path) : fileMenu(change(r.path), isIgnored(r.path)))}>
                 <span className={`arrow${r.open ? ' open' : ''}`}>{r.dir && <Icon name="chevron" />}</span>
                 {r.dir && <Icon name="folder" />}
-                <span className={`ellipsis k-${kind}`}>{r.name}</span>
+                <span className={`ellipsis ${isIgnored(r.path) ? 'muted' : `k-${kind}`}`}>{r.name}</span>
               </button>
             )
           }} />
@@ -123,7 +157,7 @@ export function FilesView({ repo, version, changes, target, fileMenu, openMenu, 
       <Splitter width={width} setWidth={setWidth} />
       <section className="diff">
         {path ? (
-          <FilePane key={path} repo={repo} path={path} place={place} tracked={kinds.get(path) !== 'untracked'}
+          <FilePane key={path} repo={repo} path={path} place={place} tracked={kinds.get(path) !== 'untracked' && !isIgnored(path)} onSave={(before, text) => onSave(path, before, text)}
             onHistory={() => onHistory(path)} onBlame={() => onBlame(path)} onCopy={() => onCopy(path)} />
         ) : <p className="empty">{t('pickAnyFile')}</p>}
       </section>
@@ -131,27 +165,44 @@ export function FilesView({ repo, version, changes, target, fileMenu, openMenu, 
   )
 }
 
-function FilePane({ repo, path, place, tracked, onHistory, onBlame, onCopy }: {
-  repo: string; path: string; place: Place | null; tracked: boolean; onHistory: () => void; onBlame: () => void; onCopy: () => void
+function FilePane({ repo, path, place, tracked, onSave, onHistory, onBlame, onCopy }: {
+  repo: string; path: string; place: Place | null; tracked: boolean; onSave: Edit['save']; onHistory: () => void; onBlame: () => void; onCopy: () => void
 }) {
   const [file, setFile] = useState<FilePair | null>(null)
   const [svgAsImage, setSvgAsImage] = useStored('svgAsImage', false)
+  /** Grows with every edit: what was read before one is out of date. */
+  const edits = useRef(0)
   useEffect(() => {
     let stale = false
+    let asking = false
     const load = async () => {
+      if (asking) return
+      asking = true
+      const started = edits.current
       const next = await api.readFile(repo, path).catch((e): FilePair => ({ original: '', modified: '', note: errorText(e), editable: false }))
-      if (!stale) setFile(f => (JSON.stringify(f) === JSON.stringify(next) ? f : next))
+      asking = false
+      if (!stale && started === edits.current) setFile(f => (JSON.stringify(f) === JSON.stringify(next) ? f : next))
     }
     void load()
     const timer = setInterval(() => !document.hidden && void load(), 3000)
     return () => { stale = true; clearInterval(timer) }
   }, [repo, path])
+  const edit: Edit = {
+    touch: () => { edits.current++ },
+    save: async (before, text) => {
+      const ok = await onSave(before, text)
+      edits.current++
+      if (ok) setFile(f => f && { ...f, modified: text })
+      return ok
+    },
+  }
   const svg = isSvg(path) && !file?.note
   const picture = isImage(path) && (!svg || svgAsImage) && file?.note !== errorText('@gone')
   return (
     <>
       <div className="bar">
         <span className="ellipsis grow" title={path}>{path}</span>
+        {file && !file.note && !picture && <span className="muted small">{file.editable ? t('editable') : t('readOnly')}</span>}
         {svg && <button className="link" onClick={() => setSvgAsImage(v => !v)}>{svgAsImage ? t('showCode') : t('showImage')}</button>}
         <IconButton icon="copy" label={t('copyPath')} onClick={onCopy} />
         <IconButton icon="user" label={t('showBlame')} disabled={!tracked || !file || !!file.note} onClick={onBlame} />
@@ -159,7 +210,7 @@ function FilePane({ repo, path, place, tracked, onHistory, onBlame, onCopy }: {
       </div>
       {!file ? null : picture ? <ImageDiff repo={repo} before={null} after={{ rev: null, path }} version={file} />
         : file.note ? <p className="empty">{errorText(file.note)}</p>
-          : <Suspense fallback={null}><CodeView text={file.modified} path={path} place={place} /></Suspense>}
+          : <Suspense fallback={null}><CodeView text={file.modified} path={path} place={place} edit={file.editable ? edit : undefined} /></Suspense>}
     </>
   )
 }

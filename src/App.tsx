@@ -418,6 +418,36 @@ export function App() {
   // A rename that is not committed yet has its history under the old name.
   const showHistory = (f: Change, rev: string | null) => setFileAt({ path: !rev && f.orig ? f.orig : f.path, rev, current: f.path, tab: 'history' })
   const copyPath = (path: string) => void navigator.clipboard.writeText(path).then(() => toast(`${path}: ${t('copied')}`), e => toast(String(e), true))
+  const reveal = (path: string) => void api.reveal(repo, path).catch(e => toast(errorText(e), true))
+  const newFile = (dir: string) => {
+    const at = repo
+    setPrompt({ title: dir ? t('newFileIn', dir) : t('newFile'), label: t('newFileName'), initial: '', action: t('add'), run: name => {
+      const path = dir ? `${dir}/${name}` : name
+      void act(at, '…', () => api.createFile(at, path)).then(ok => ok && setFilesTarget({ repo: at, path }))
+    } })
+  }
+  /** Of a file or a folder, in the Files view. */
+  const moveItems = (path: string): MenuItem[] => {
+    const at = repo
+    const dir = dirName(path)
+    return [
+      'line',
+      { label: t('rename'), disabled: isBusy, run: () => setPrompt({ title: path, label: t('newName'), initial: baseName(path), action: t('save'), run: name => {
+        const to = dir ? `${dir}/${name}` : name
+        void act(at, '…', () => api.renameFile(at, path, to)).then(ok => ok && setFilesTarget({ repo: at, path: to, from: path }))
+      } }) },
+      { label: t('toTrash'), disabled: isBusy, run: () => setConfirm({
+        title: t('toTrashTitle', baseName(path)), body: t('toTrashBody'), files: [path], action: t('toTrashAction'),
+        run: () => void act(at, '…', () => api.trashFile(at, path)).then(ok => ok && setFilesTarget({ repo: at, removed: path })),
+      }) },
+    ]
+  }
+  const pathItems = (path: string): MenuItem[] => [
+    { label: t('copyName'), run: () => copyPath(baseName(path)) },
+    { label: t('copyPath'), run: () => copyPath(path) },
+    { label: t('reveal'), run: () => reveal(path) },
+  ]
+  const dirMenu = (path: string): MenuItem[] => [{ label: t('newFileMenu'), disabled: isBusy, run: () => newFile(path) }, 'line', ...pathItems(path), ...moveItems(path)]
   const showFile = (path: string) => {
     setQuickOpen(false)
     setView('files')
@@ -431,13 +461,14 @@ export function App() {
     return ['line', add('file', baseName(path)), ...(path.includes('/') ? [add('folder', `${dirName(path)}/`)] : []), ...(extension ? [add('extension', `*.${extension}`)] : [])]
   }
   /** `rev` is null for the working file. */
-  const fileMenu = (f: Change, rev: string | null): MenuItem[] => [
+  const fileMenu = (f: Change, rev: string | null, ignored = false): MenuItem[] => [
     { label: t('showHistory'), disabled: f.kind === 'untracked', run: () => showHistory(f, rev) },
     { label: t('showBlame'), disabled: f.kind === 'untracked' || f.kind === 'deleted', run: () => setFileAt({ path: f.path, rev, tab: 'blame' }) },
-    ...(f.kind === 'untracked' && !rev ? ignoreItems(f.path) : []),
+    ...(f.kind === 'untracked' && !rev && !ignored ? ignoreItems(f.path) : []),
     'line',
     ...(rev || f.kind === 'deleted' || view === 'files' ? [] : [{ label: t('showInFiles'), run: () => showFile(f.path) }]),
-    { label: t('copyPath'), run: () => copyPath(f.path) },
+    ...pathItems(f.path),
+    ...(view === 'files' && !rev ? moveItems(f.path) : []),
   ]
   const showCommit = (hash: string) => {
     setFileAt(null)
@@ -630,7 +661,8 @@ export function App() {
             </div>
           </header>
           {view === 'files' ? (
-            <FilesView key={repo} repo={repo} version={status} changes={changes} target={filesTarget?.repo === repo ? filesTarget : null} fileMenu={f => fileMenu(f, null)} openMenu={openMenu} onCopy={copyPath}
+            <FilesView key={repo} repo={repo} version={status} changes={changes} target={filesTarget?.repo === repo ? filesTarget : null} fileMenu={(f, ignored) => fileMenu(f, null, ignored)} dirMenu={dirMenu} openMenu={openMenu} onCopy={copyPath}
+              onNew={() => newFile('')} onSave={(path, before, text) => saveFile(repo, path, before, text)}
               onHistory={path => showHistory(changes.find(c => c.path === path) ?? { path, orig: null, kind: 'modified' }, null)} onBlame={path => setFileAt({ path, rev: null, tab: 'blame' })} />
           ) : view === 'log' ? (
             <LogView
@@ -717,7 +749,11 @@ export function App() {
                     loadBlame={selected.file.kind === 'added' || selected.file.kind === 'untracked' ? undefined
                       : () => api.blame(repo, selected.file.orig ?? selected.file.path, selected.commit?.hash ?? 'HEAD', !!selected.commit)}
                     onHistory={selected.file.kind === 'untracked' ? undefined : () => showHistory(selected.file, selected.commit?.hash ?? null)}
-                    edit={selected.commit ? undefined : { touch: () => { edits.current++ }, save: (before, text) => saveFile(repo, selected.file.path, before, text) }}
+                    edit={selected.commit ? undefined : { touch: () => { edits.current++ }, save: async (before, text) => {
+                      const ok = await saveFile(repo, selected.file.path, before, text)
+                      if (ok) setPair(p => (p?.key === pair.key ? { ...p, pair: { ...p.pair, modified: text } } : p))
+                      return ok
+                    } }}
                   />
                 </>
               ) : <p className="empty">{t('pickFile')}</p>}

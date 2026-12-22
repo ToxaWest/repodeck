@@ -126,6 +126,32 @@ pub fn open_folder(repo: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Opens the folder of a file with the file selected. False when there is nothing that can do it.
+pub fn show_in_folder(path: &Path) -> bool {
+    let mut c;
+    if cfg!(target_os = "macos") {
+        c = command("open");
+        c.arg("-R").arg(path);
+    } else {
+        // The common interface of Dolphin, Nautilus, Nemo and others.
+        c = command("dbus-send");
+        c.args(["--session", "--print-reply", "--reply-timeout=10000", "--dest=org.freedesktop.FileManager1", "/org/freedesktop/FileManager1"]);
+        c.args(["org.freedesktop.FileManager1.ShowItems", &format!("array:string:{}", file_uri(path)), "string:"]);
+    }
+    exec(c, None, Duration::from_secs(12)).is_ok_and(|o| o.ok)
+}
+
+fn file_uri(path: &Path) -> String {
+    let mut out = String::from("file://");
+    for b in path.as_os_str().as_encoded_bytes() {
+        match b {
+            b'/' | b'-' | b'_' | b'.' | b'~' | b'0'..=b'9' | b'a'..=b'z' | b'A'..=b'Z' => out.push(*b as char),
+            _ => out += &format!("%{b:02X}"),
+        }
+    }
+    out
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -145,6 +171,11 @@ mod tests {
         let o = sh("sleep 0.2; echo done; exit 3", 5).unwrap();
         assert!(!o.ok && o.stdout == b"done\n");
         assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn escapes_what_dbus_send_would_split() {
+        assert_eq!(file_uri(Path::new("/a b/ї,1.ts")), "file:///a%20b/%D1%97%2C1.ts");
     }
 
     #[test]

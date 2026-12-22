@@ -16,7 +16,8 @@ export function buildTree(files: string[]): Dir {
       if (!next) d.dirs.set(parts[i], (next = newDir()))
       d = next
     }
-    d.files.push(parts[parts.length - 1])
+    // A folder that is listed without its contents ends with a slash.
+    if (parts[parts.length - 1]) d.files.push(parts[parts.length - 1])
   }
   return root
 }
@@ -47,6 +48,9 @@ export function parents(path: string) {
   for (let i = path.indexOf('/'); i > 0; i = path.indexOf('/', i + 1)) out.push(path.slice(0, i))
   return out
 }
+
+/** Settings files are hidden by .gitignore nearly always, and still have to be edited by hand. */
+export const isEnv = (path: string) => baseName(path).startsWith('.env')
 
 const FUZZY = 1000
 
