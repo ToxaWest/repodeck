@@ -2,12 +2,11 @@ use std::{
     ffi::OsStr,
     io::{Read, Write},
     path::Path,
-    process::{Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     sync::OnceLock,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
-use wait_timeout::ChildExt;
 
 static PATH: OnceLock<String> = OnceLock::new();
 
@@ -57,6 +56,21 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     cmd
 }
 
+/// Waits for the end of a process, or gives None when the time is over. It asks again and again
+/// instead of waiting for SIGCHLD: GLib takes that signal over when GTK starts a process.
+fn wait(child: &mut Child, timeout: Duration) -> std::io::Result<Option<ExitStatus>> {
+    let start = Instant::now();
+    let mut pause = Duration::from_millis(1);
+    loop {
+        let status = child.try_wait()?;
+        if status.is_some() || start.elapsed() >= timeout {
+            return Ok(status);
+        }
+        thread::sleep(pause);
+        pause = (pause * 2).min(Duration::from_millis(20));
+    }
+}
+
 pub struct Output {
     pub ok: bool,
     pub stdout: Vec<u8>,
@@ -82,7 +96,7 @@ pub fn exec(mut cmd: Command, stdin: Option<Vec<u8>>, timeout: Duration) -> Resu
     };
     let out = read(Box::new(child.stdout.take().unwrap()));
     let err = read(Box::new(child.stderr.take().unwrap()));
-    match child.wait_timeout(timeout).map_err(|e| e.to_string())? {
+    match wait(&mut child, timeout).map_err(|e| e.to_string())? {
         Some(status) => Ok(Output {
             ok: status.success(),
             stdout: out.join().unwrap_or_default(),
@@ -102,7 +116,7 @@ pub fn open_folder(repo: &Path) -> Result<(), String> {
     c.arg(repo).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let mut child = c.spawn().map_err(|_| "@open")?;
     // A launcher that is still running after a moment has opened the folder.
-    match child.wait_timeout(Duration::from_secs(3)) {
+    match wait(&mut child, Duration::from_secs(3)) {
         Ok(Some(s)) if !s.success() => return Err("@open".into()),
         Ok(Some(_)) => {}
         _ => {
@@ -110,4 +124,31 @@ pub fn open_folder(repo: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn sh(script: &str, secs: u64) -> Result<Output, String> {
+        let mut c = Command::new("sh");
+        c.args(["-c", script]);
+        exec(c, None, Duration::from_secs(secs))
+    }
+
+    /// GLib installs its own SIGCHLD handler when GTK starts a process.
+    #[test]
+    fn notices_the_end_when_something_else_handles_sigchld() {
+        assert!(sh("sleep 0.1", 5).unwrap().ok);
+        unsafe { libc::signal(libc::SIGCHLD, libc::SIG_DFL) };
+        let start = Instant::now();
+        let o = sh("sleep 0.2; echo done; exit 3", 5).unwrap();
+        assert!(!o.ok && o.stdout == b"done\n");
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn stops_a_command_that_hangs() {
+        assert_eq!(sh("exec sleep 30", 1).err().unwrap(), "@timeout:1");
+    }
 }
