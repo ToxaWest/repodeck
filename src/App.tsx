@@ -149,8 +149,13 @@ export function App() {
     all()
     window.addEventListener('focus', all)
     const slow = setInterval(all, 60_000)
+    // One at a time: on a slow disk a status can take longer than the interval.
+    const asking = new Set<string>()
     const fast = setInterval(() => {
-      if (!document.hidden && repoRef.current && !busyRef.current[repoRef.current]) void refresh(repoRef.current)
+      const path = repoRef.current
+      if (document.hidden || !path || busyRef.current[path] || asking.has(path)) return
+      asking.add(path)
+      void refresh(path).finally(() => asking.delete(path))
     }, 3000)
     return () => {
       window.removeEventListener('focus', all)
@@ -277,7 +282,12 @@ export function App() {
       if (!stale && started === edits.current) setPair(p => (p?.key === key && JSON.stringify(p.pair) === JSON.stringify(next) ? p : { key, pair: next }))
     }
     void load()
-    const timer = selected.commit ? undefined : setInterval(() => !document.hidden && void load(), 3000)
+    let asking = false
+    const timer = selected.commit ? undefined : setInterval(() => {
+      if (document.hidden || asking) return
+      asking = true
+      void load().finally(() => { asking = false })
+    }, 3000)
     return () => { stale = true; clearInterval(timer) }
   }, [key, selected]) // eslint-disable-line
 
