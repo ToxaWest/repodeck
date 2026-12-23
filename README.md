@@ -1,8 +1,25 @@
-# RepoDeck
+<p align="center"><img src="docs/banner.jpg" alt="RepoDeck: the list of projects, the changed files and an editable diff"></p>
 
-All your Git projects in one window, with the everyday Git work of an IDE and without the IDE.
+<p align="center">
+  <a href="https://github.com/ToxaWest/repodeck/releases/latest"><img src="https://img.shields.io/github/v/release/ToxaWest/repodeck?label=release" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-black?logo=apple" alt="macOS, Apple Silicon and Intel">
+  <img src="https://img.shields.io/badge/Linux-AppImage-fcc624?logo=linux&logoColor=black" alt="Linux AppImage">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ToxaWest/repodeck" alt="GPL-3.0"></a>
+</p>
+<p align="center"><a href="https://github.com/ToxaWest/repodeck/releases/latest"><b>⬇ Download for macOS or Linux</b></a></p>
 
-![Reviewing a change before a commit](docs/commit.png)
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/icons/overview.svg" width="44" alt=""><br><b>All repos at once</b><br><sub>See which have uncommitted or unpushed work</sub></td>
+    <td align="center" width="33%"><img src="docs/icons/review.svg" width="44" alt=""><br><b>Editable diff</b><br><sub>Side by side or inline, fix it on the spot</sub></td>
+    <td align="center" width="33%"><img src="docs/icons/undo.svg" width="44" alt=""><br><b>Drop what you don’t like</b><br><sub>One change, selected lines or whole files</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><img src="docs/icons/merge.svg" width="44" alt=""><br><b>Three-pane merge</b><br><sub>Every change can be taken or dropped</sub></td>
+    <td align="center" width="33%"><img src="docs/icons/log.svg" width="44" alt=""><br><b>Log and history</b><br><sub>Graph, blame, file versions, cherry-pick</sub></td>
+    <td align="center" width="33%"><img src="docs/icons/keys.svg" width="44" alt=""><br><b>Author per project</b><br><sub>Its own name, email and SSH key</sub></td>
+  </tr>
+</table>
 
 ## Why
 
@@ -12,7 +29,17 @@ Keeping a full IDE open in every project for that costs gigabytes of memory, and
 RepoDeck does that part. It finds the repositories in the folders you choose, shows what is not committed or not pushed in each of them,
 and has the review, merge and history tools close at hand, laid out much like in JetBrains IDEs. It has no terminal, no code completion and no AI of its own.
 
-macOS (Apple Silicon and Intel) and Linux. English and Ukrainian.
+The interface is in English and Ukrainian.
+
+## Installing
+
+Download the file for your system from [Releases](https://github.com/ToxaWest/repodeck/releases/latest).
+
+**macOS:** the app is not notarized by Apple. If macOS blocks a downloaded copy, run
+`xattr -dr com.apple.quarantine /Applications/RepoDeck.app` once.
+
+**Linux:** `chmod +x RepoDeck*.AppImage`, then run it. On Arch install `fuse2`, or start it with `--appimage-extract-and-run`.
+If the window stays blank, try `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 
 ## What it does
 
@@ -23,6 +50,9 @@ macOS (Apple Silicon and Intel) and Linux. English and Ukrainian.
 - A separate commit author and SSH key for each project.
 
 **Review and commit**
+
+![Reviewing a change before a commit](docs/commit.png)
+
 - Side-by-side or inline diff that you can edit. Pictures are compared as pictures.
 - Reverts one change with `»`, only the selected lines, or whole files.
 - Commits the chosen files, amends, pushes. Force push first shows how many remote commits would disappear, and is refused if someone has pushed something you have not seen.
@@ -63,16 +93,6 @@ On Linux use Ctrl instead of Cmd.
 | Cmd+Enter | Commit, in the message field |
 | Cmd+Alt+Z | Revert the change or the selected lines, in the diff |
 
-## Installing
-
-Download the file for your system from [Releases](https://github.com/ToxaWest/repodeck/releases).
-
-**macOS:** the app is not notarized by Apple. If macOS blocks a downloaded copy, run
-`xattr -dr com.apple.quarantine /Applications/RepoDeck.app` once.
-
-**Linux:** `chmod +x RepoDeck*.AppImage`, then run it. On Arch install `fuse2`, or start it with `--appimage-extract-and-run`.
-If the window stays blank, try `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
-
 ## Development
 
 Built with Tauri 2, React, TypeScript and Monaco. It runs the system `git`, so your SSH keys, credential helpers and hooks apply.
@@ -90,3 +110,7 @@ npm run tauri build                  # bundle for the current machine
 GitHub Actions builds one universal `.dmg` and an `.AppImage` for every push to `main`.
 To release, set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, then either publish a release with a new tag
 such as `v0.1.0` on GitHub, or push the tag to get a draft release. The files are attached when the build ends.
+
+## License
+
+[GNU General Public License v3.0](LICENSE). You may use, change and share the app. If you distribute a changed version, its source code has to be open under the same license.
