@@ -1,5 +1,5 @@
 import { open } from '@tauri-apps/plugin-dialog'
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { api, type Change, type Commit, type FilePair, type Branch, type Identity, type LogEntry, type Op, type Profile, type Stash, type Status } from './api'
 import { BranchMenu } from './BranchMenu'
 import { ConflictPane } from './ConflictPane'
@@ -14,8 +14,8 @@ import { PullDialog } from './PullDialog'
 import { Settings } from './Settings'
 import { StashList } from './StashList'
 import { count, errorText, locale, setLang, t } from './i18n'
-import { baseName, dirName, emptyConfig, initials, pool, useStored, type Config } from './store'
-import { ContextMenu, FileRow, Icon, IconButton, Modal, Prompt, Splitter, type MenuAt, type MenuItem } from './ui'
+import { autoColor, baseName, dirName, emptyConfig, favoritesFirst, initials, pool, COLORS, useStored, type Config } from './store'
+import { Chip, ContextMenu, FileRow, Icon, IconButton, Modal, Prompt, Splitter, type MenuAt, type MenuItem } from './ui'
 
 type Entry = { status?: Status; error?: string }
 type Toast = { id: number; text: string; error: boolean; repo?: string; login?: boolean }
@@ -33,6 +33,9 @@ export function App() {
   setLang(config.lang)
   const [selectedRepo, setRepo] = useStored<string>('repo', '')
   const [drafts, setDrafts] = useStored<Record<string, string>>('drafts', {})
+  const [favorites, setFavorites] = useStored<string[]>('favorites', [])
+  /** Only the colors that were picked by hand. */
+  const [colors, setColors] = useStored<Record<string, number>>('colors', {})
   const [onlyAttention, setOnlyAttention] = useStored('onlyAttention', true)
   const [sideBySide, setSideBySide] = useStored('sideBySide', true)
   const [view, setView] = useStored<'commit' | 'log' | 'files'>('view', 'commit')
@@ -294,8 +297,23 @@ export function App() {
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return config.repos.filter(p => (q ? p.toLowerCase().includes(q) : !onlyAttention || p === repo || needsAttention(entries[p])))
-  }, [config.repos, entries, onlyAttention, query, repo])
+    return favoritesFirst(config.repos, favorites).filter(p => (q ? p.toLowerCase().includes(q) : !onlyAttention || p === repo || needsAttention(entries[p])))
+  }, [config.repos, entries, favorites, onlyAttention, query, repo])
+  /** A line goes before the first project that is not a favorite, if there are favorites above it. */
+  const restFrom = visible.findIndex((p, i) => i > 0 && !favorites.includes(p) && favorites.includes(visible[i - 1]))
+
+  const colorOf = (p: string) => (COLORS[colors[p]] ? colors[p] : autoColor(baseName(p)))
+  const toggleFavorite = (p: string) => setFavorites(l => (l.includes(p) ? l.filter(x => x !== p) : [...l, p]))
+  const projectMenu = (p: string) => (e: MouseEvent) => {
+    e.preventDefault()
+    const items: MenuItem[] = [
+      { label: t(favorites.includes(p) ? 'removeFavorite' : 'addFavorite'), run: () => toggleFavorite(p) },
+      'line',
+      { color: colorOf(p), pick: n => setColors(all => ({ ...all, [p]: n })) },
+    ]
+    if (p in colors) items.push({ label: t('autoColor'), run: () => setColors(({ [p]: _, ...rest }) => rest) })
+    setMenu({ x: e.clientX, y: e.clientY, items })
+  }
 
   // Tracked changes are ticked from the start, new files are not.
   const isChecked = (c: Change) => checks[c.path] ?? c.kind !== 'untracked'
@@ -566,12 +584,13 @@ export function App() {
         <aside className="rail">
           <div className="bar"><IconButton icon="panel" label={t('showProjects', MOD)} onClick={togglePanel} /></div>
           <div className="scroll">
-            {visible.map(p => (
-              <button key={p} className={`mini${p === repo ? ' active' : ''}`} aria-current={p === repo} aria-label={baseName(p)} title={`${baseName(p)}\n${tilde(dirName(p))}`} onClick={() => setRepo(p)}>
+            {visible.map((p, i) => <Fragment key={p}>
+              {i === restFrom && <hr />}
+              <button style={{ background: COLORS[colorOf(p)] }} onContextMenu={projectMenu(p)} className={`mini${p === repo ? ' active' : ''}`} aria-current={p === repo} aria-label={baseName(p)} title={`${baseName(p)}\n${tilde(dirName(p))}`} onClick={() => setRepo(p)}>
                 {initials(baseName(p))}
                 {(entries[p]?.error || needsAttention(entries[p])) && <i className={entries[p]?.error ? 'bad' : ''} />}
               </button>
-            ))}
+            </Fragment>)}
           </div>
         </aside>
       ) : <><aside style={{ width: leftW }}>
@@ -589,26 +608,36 @@ export function App() {
           <button aria-pressed={!onlyAttention} onClick={() => setOnlyAttention(false)}>{t('all')} <b>{config.repos.length}</b></button>
         </div>
         <div className="scroll">
-          {visible.map(p => {
+          {visible.map((p, i) => {
+            const favorite = favorites.includes(p)
             const e = entries[p]
             const s = e?.status
             return (
-              <button key={p} className={`repo${p === repo ? ' active' : ''}`} onClick={() => setRepo(p)} title={e?.error ?? p}>
-                <span className="line">
-                  <span className="ellipsis grow">{baseName(p)}</span>
-                  {busy[p] && <span className="muted">{busy[p]}</span>}
-                  {e?.error && <span className="badge bad">{t('error')}</span>}
-                  {!!s?.changes.length && <span className="badge changed" title={t('uncommitted', count('file', s.changes.length))}>{s.changes.length}</span>}
-                  {s?.local && <span className="badge muted" title={t('noRemotes')}>{t('localOnly')}</span>}
-                  {!!s?.unpushed && <span className="badge ahead" title={t('notPushed', count('commit', s.unpushed))}>↑{s.unpushed}</span>}
-                  {!!s?.behind && <span className="badge" title={t('canPull', count('commit', s.behind))}>↓{s.behind}</span>}
-                </span>
-                <span className="line muted small">
-                  <span className="ellipsis grow">{tilde(dirName(p))}</span>
-                  <span className="ellipsis branch">{s && (s.branch ?? 'detached')}</span>
-                </span>
-                {!!s?.otherUnpushed.length && <span className="small warn ellipsis">{t('otherUnpushed', s.otherUnpushed.join(', '))}</span>}
-              </button>
+              <Fragment key={p}>
+                {i === restFrom && <hr />}
+                <div className={`project${favorite ? ' favorite' : ''}`} onContextMenu={projectMenu(p)}>
+                  <button className={`repo${p === repo ? ' active' : ''}`} onClick={() => setRepo(p)} title={e?.error ?? p}>
+                    <Chip name={baseName(p)} color={colorOf(p)} />
+                    <span className="grow project-text">
+                      <span className="line">
+                        <span className="ellipsis grow">{baseName(p)}</span>
+                        {busy[p] && <span className="muted">{busy[p]}</span>}
+                        {e?.error && <span className="badge bad">{t('error')}</span>}
+                        {!!s?.changes.length && <span className="badge changed" title={t('uncommitted', count('file', s.changes.length))}>{s.changes.length}</span>}
+                        {s?.local && <span className="badge muted" title={t('noRemotes')}>{t('localOnly')}</span>}
+                        {!!s?.unpushed && <span className="badge ahead" title={t('notPushed', count('commit', s.unpushed))}>↑{s.unpushed}</span>}
+                        {!!s?.behind && <span className="badge" title={t('canPull', count('commit', s.behind))}>↓{s.behind}</span>}
+                      </span>
+                      <span className="line muted small">
+                        <span className="ellipsis grow">{tilde(dirName(p))}</span>
+                        <span className="ellipsis branch">{s && (s.branch ?? 'detached')}</span>
+                      </span>
+                      {!!s?.otherUnpushed.length && <span className="small warn ellipsis">{t('otherUnpushed', s.otherUnpushed.join(', '))}</span>}
+                    </span>
+                  </button>
+                  <IconButton icon="star" label={t(favorite ? 'removeFavorite' : 'addFavorite')} onClick={() => toggleFavorite(p)} />
+                </div>
+              </Fragment>
             )
           })}
           {!visible.length && !scanning && (
@@ -622,6 +651,7 @@ export function App() {
       {!repo ? <main className="empty-main"><p className="muted">{t('pickProject')}</p></main> : (
         <main>
           <header>
+            <Chip name={baseName(repo)} color={colorOf(repo)} />
             <strong className="ellipsis">{baseName(repo)}</strong>
             <div className="rel">
               <button className="ghost" disabled={isBusy || !status} onClick={() => setShowBranches(v => !v)}><Icon name="branch" />{status?.branch ?? 'detached HEAD'}</button>

@@ -45,6 +45,7 @@ If the window stays blank, try `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 
 **All projects at a glance**
 - Finds repositories in the chosen folders. The "Need attention" list has only those with uncommitted or unpushed work.
+- Favorites stay at the top, and every project has its own color, which you can change.
 - Fetches all projects at once, or every 15 minutes if you turn that on.
 - Creates a repository in an existing folder, adds and changes remotes.
 - A separate commit author and SSH key for each project.

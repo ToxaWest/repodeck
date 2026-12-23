@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import type { Change } from './api'
 import { t } from './i18n'
-import { baseName, dirName } from './store'
+import { baseName, COLORS, dirName, initials } from './store'
 
 const paths = {
   branch: 'M5 3v7M5 13a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM11 6a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm0 0c0 3-6 2-6 4.5',
@@ -21,7 +21,13 @@ const paths = {
   eye: 'M1.5 8s2.5-4 6.5-4 6.5 4 6.5 4-2.5 4-6.5 4-6.5-4-6.5-4ZM8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z',
   panel: 'M2.5 3h11v10h-11zM6 3v10',
   split: 'M2.5 3h11v10h-11zM8 3v10',
+  star: 'M8 2l1.85 3.75 4.15.6-3 2.9.7 4.1L8 11.4l-3.7 1.95.7-4.1-3-2.9 4.15-.6z',
 }
+/** The project's letters on its color. The name is always next to it or in a label. */
+export const Chip = ({ name, color }: { name: string; color: number }) => (
+  <span className="chip" style={{ background: COLORS[color] }} aria-hidden="true">{initials(name)}</span>
+)
+
 export const Icon = ({ name }: { name: keyof typeof paths }) => (
   <svg className="icon" viewBox="0 0 16 16" aria-hidden="true"><path d={paths[name]} /></svg>
 )
@@ -87,7 +93,7 @@ export function Splitter({ width, setWidth, right }: { width: number; setWidth: 
   )
 }
 
-export type MenuItem = { label: string; run: () => void; disabled?: boolean } | 'line'
+export type MenuItem = { label: string; run: () => void; disabled?: boolean } | { color: number; pick: (color: number) => void } | 'line'
 export type MenuAt = { x: number; y: number; items: MenuItem[] }
 
 export function ContextMenu({ at, onClose }: { at: MenuAt; onClose: () => void }) {
@@ -104,14 +110,20 @@ export function ContextMenu({ at, onClose }: { at: MenuAt; onClose: () => void }
         className="menu context" role="menu" ref={ref} style={pos} onMouseDown={e => e.stopPropagation()}
         onKeyDown={e => {
           if (e.key === 'Escape') return onClose()
-          const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+          const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0
           if (!step) return
           e.preventDefault()
           const all = [...ref.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
           all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length]?.focus()
         }}
       >
-        {at.items.map((m, i) => m === 'line' ? <hr key={i} /> : (
+        {at.items.map((m, i) => m === 'line' ? <hr key={i} /> : 'pick' in m ? (
+          <div key={i} className="swatches" role="group" aria-label={t('color')}>
+            {COLORS.map((c, n) => (
+              <button key={c} role="menuitemradio" aria-checked={n === m.color} aria-label={`${t('color')} ${n + 1}`} style={{ background: c }} onClick={() => { onClose(); m.pick(n) }} />
+            ))}
+          </div>
+        ) : (
           <button key={i} role="menuitem" className="row" disabled={m.disabled} onClick={() => { onClose(); m.run() }}>{m.label}</button>
         ))}
       </div>

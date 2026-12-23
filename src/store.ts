@@ -48,3 +48,19 @@ export function initials(name: string) {
   const letters = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? name).slice(0, 2)
   return letters.toUpperCase()
 }
+
+/** Muted, readable under white letters, and unlike the blue, green and red that mark changes, pushes and errors. */
+export const COLORS = ['#8b5fa8', '#35807f', '#a1633a', '#6b66b8', '#8c7330', '#a3578a', '#5f7585', '#74793a', '#96606a', '#7f6d5c']
+
+/** The folder name decides, so a project has the same color after a restart and on another computer. */
+export function autoColor(name: string) {
+  let h = 2166136261
+  for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619)
+  return (h >>> 0) % COLORS.length
+}
+
+/** Favorites first, the order inside both parts stays. */
+export function favoritesFirst(repos: string[], favorites: string[]) {
+  const fav = new Set(favorites)
+  return [...repos.filter(p => fav.has(p)), ...repos.filter(p => !fav.has(p))]
+}
