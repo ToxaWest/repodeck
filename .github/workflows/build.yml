@@ -40,8 +40,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # One app for both Apple Silicon and Intel.
-          - os: macos-latest
+          # One app for both Apple Silicon and Intel. Any Mac can build it, and the Apple Silicon ones
+          # of GitHub are often all taken.
+          - os: macos-15-intel
             args: --target universal-apple-darwin --bundles dmg
             out: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
           # The oldest supported Ubuntu, so the AppImage also runs with older glibc.
