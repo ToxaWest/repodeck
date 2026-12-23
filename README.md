@@ -109,8 +109,8 @@ npm run tauri build                  # bundle for the current machine
 ```
 
 GitHub Actions builds one universal `.dmg` and an `.AppImage` for every push to `main`.
-To release, set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, then either publish a release with a new tag
-such as `v0.1.0` on GitHub, or push the tag to get a draft release. The files are attached when the build ends.
+To release, set the version in the files listed in [AGENTS.md](AGENTS.md#branches-and-releases), describe it in [CHANGELOG.md](CHANGELOG.md) and push to `main`.
+When the build ends, a draft release with the files and the description is waiting on GitHub. Publishing it creates the tag.
 
 ## License
 

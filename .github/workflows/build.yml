@@ -71,6 +71,34 @@ jobs:
           path: ${{ matrix.out }}
           if-no-files-found: error
 
+  # A version on main that is not published yet gets a draft with the files and its part of CHANGELOG.md.
+  draft:
+    needs: build
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - run: |
+          version=$(jq -r .version package.json)
+          tag=v$version
+          awk -v v="## $version" '/^## /{on = $0 == v; next} on' CHANGELOG.md > notes.md
+          grep -q . notes.md || echo "::warning::CHANGELOG.md has no section for $version"
+          case $(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null) in
+            false) echo "::notice::$tag is already published"; exit ;;
+            true) gh release edit "$tag" --target "$GITHUB_SHA" --notes-file notes.md ;;
+            *) gh release create "$tag" --draft --target "$GITHUB_SHA" --title "RepoDeck $tag" --notes-file notes.md ;;
+          esac
+          gh release upload "$tag" files/* --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
   release:
     needs: [find, build]
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && (needs.find.outputs.run || needs.build.result == 'success') }}
@@ -90,7 +118,9 @@ jobs:
       - run: |
           gh release view "$TAG" >/dev/null 2>&1 ||
             gh release create "$TAG" --draft --verify-tag --title "RepoDeck $TAG" --generate-notes
-          gh release upload "$TAG" files/* --clobber
+          # A published draft already has them.
+          [ "$(gh release view "$TAG" --json assets --jq '.assets | length')" -ge 2 ] ||
+            gh release upload "$TAG" files/* --clobber
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}

@@ -20,7 +20,8 @@ Before you commit, `npm run build` and `cargo test` must pass. There are no fron
 
 - Work in `dev`. A push to `main`, a `v*` tag or a pull request starts the macOS and Linux builds.
 - Do not push to `main`, open pull requests or publish releases until the user asks for it.
-- The version is in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`. Change all five together.
+- The version is in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`. Change all five together, and describe the version in `CHANGELOG.md`.
+- The build of a new version on `main` prepares a draft release with that description. The user publishes it.
 
 ## Backend: `src-tauri/src`
 
