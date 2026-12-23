@@ -323,3 +323,24 @@ fn log_shows_all_branches_and_filters() {
     git(empty.path(), &["init", "-q"]).unwrap();
     assert!(log(empty.path(), &q(None, "", "")).unwrap().is_empty());
 }
+
+#[test]
+fn https_without_a_saved_sign_in_is_explained() {
+    use std::io::{Read, Write};
+    let t = setup();
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let host = server.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for s in server.incoming() {
+            let mut s = s.unwrap();
+            let _ = s.read(&mut [0; 4096]);
+            let _ = s.write_all(b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
+    });
+    t.run(&["config", "http.proxy", ""]);
+    t.run(&["config", "credential.helper", ""]);
+    for user in ["", "me@"] {
+        t.run(&["remote", "set-url", "origin", &format!("http://{user}{host}/x.git")]);
+        assert_eq!(fetch(&t.r).unwrap_err(), format!("@login:{host}"));
+    }
+}

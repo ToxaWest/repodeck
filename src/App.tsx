@@ -18,7 +18,7 @@ import { baseName, dirName, emptyConfig, initials, pool, useStored, type Config 
 import { ContextMenu, FileRow, Icon, IconButton, Modal, Prompt, Splitter, type MenuAt, type MenuItem } from './ui'
 
 type Entry = { status?: Status; error?: string }
-type Toast = { id: number; text: string; error: boolean; repo?: string }
+type Toast = { id: number; text: string; error: boolean; repo?: string; login?: boolean }
 type Selected = { file: Change; commit?: Commit }
 type Confirm = { title: string; body: string; files: string[]; action: string; run: () => void }
 
@@ -80,9 +80,10 @@ export function App() {
   const changes = status?.changes ?? []
   const tilde = (p: string) => (home && p.startsWith(home) ? `~${p.slice(home.length)}` : p)
 
-  const toast = useCallback((text: string, error = false, repo?: string) => {
+  const toast = useCallback((text: string, error = false, repo?: string, login = false) => {
     const id = Date.now() + Math.random()
-    setToasts(l => [...l.slice(-3), { id, text, error, repo }])
+    // The same error again replaces the first one.
+    setToasts(l => [...l.filter(x => !error || x.text !== text).slice(-3), { id, text, error, repo, login }])
     // Errors stay until they are closed: git output takes time to read.
     if (!error) setTimeout(() => setToasts(l => l.filter(x => x.id !== id)), 4000)
   }, [])
@@ -130,7 +131,7 @@ export function App() {
       if (done) toast(`${baseName(path)}: ${done}`)
     } catch (e) {
       success = false
-      toast(`${baseName(path)}: ${errorText(e)}`, true, path)
+      toast(`${baseName(path)}: ${errorText(e)}`, true, path, String(e).startsWith('@login'))
     }
     await refresh(path)
     setRev(n => n + 1)
@@ -554,7 +555,7 @@ export function App() {
           <button disabled={!home} onClick={() => addFirstRoot(true)}>{t('scanHome')}</button>
         </div>
         {scanning && <p className="muted">{t('scanning')}</p>}
-        <Toasts list={toasts} close={id => setToasts(l => l.filter(x => x.id !== id))} />
+        <Toasts list={toasts} repo={repo} close={id => setToasts(l => l.filter(x => x.id !== id))} onRemote={() => setShowProject(true)} />
       </div>
     )
   }
@@ -800,17 +801,21 @@ export function App() {
           {confirm.files.length > 0 && <ul>{confirm.files.map(f => <li key={f}>{f}</li>)}</ul>}
         </Modal>
       )}
-      <Toasts list={toasts} close={id => setToasts(l => l.filter(x => x.id !== id))} />
+      <Toasts list={toasts} repo={repo} close={id => setToasts(l => l.filter(x => x.id !== id))} onRemote={() => setShowProject(true)} />
     </div>
   )
 }
 
-function Toasts({ list, close }: { list: Toast[]; close: (id: number) => void }) {
+/** A missing sign-in offers the remote address, while its project is the open one. */
+function Toasts({ list, repo, close, onRemote }: { list: Toast[]; repo: string; close: (id: number) => void; onRemote: () => void }) {
   return (
     <div className="toasts" role="status">
       {list.map(x => (
         <div key={x.id} className={`toast${x.error ? ' bad' : ''}`}>
-          <pre>{x.text}</pre>
+          <div>
+            <pre>{x.text}</pre>
+            {x.login && x.repo === repo && <button onClick={() => { close(x.id); onRemote() }}>{t('changeRemote')}</button>}
+          </div>
           <IconButton icon="close" label={t('close')} onClick={() => close(x.id)} />
         </div>
       ))}

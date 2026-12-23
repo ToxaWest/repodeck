@@ -27,7 +27,18 @@ fn checked(o: Output) -> Res<Vec<u8>> {
     }
     let out = String::from_utf8_lossy(&o.stdout).trim().to_owned();
     let text = [o.stderr, out].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
+    if let Some(host) = no_login(&text) {
+        return Err(format!("@login:{host}"));
+    }
     Err(if text.is_empty() { "@git".into() } else { text })
+}
+
+/// The server that wants a sign-in, when Git has none saved for an HTTPS address and cannot ask.
+fn no_login(text: &str) -> Option<&str> {
+    let after = ["could not read Username for '", "could not read Password for '"].iter().find_map(|s| text.split_once(s))?.1;
+    let url = after.split_once('\'')?.0;
+    let host = url.split_once("://").map_or(url, |(_, h)| h);
+    Some(host.rsplit_once('@').map_or(host, |(_, h)| h))
 }
 
 pub fn git(repo: &Path, args: &[&str]) -> Res<String> {
